@@ -1,4 +1,6 @@
-import express, { type Request, type Response } from "express";
+import express, { type NextFunction, type Request, type Response } from "express";
+import { errorHandler } from "./shared/middleware/error-handler";
+import { NotFound } from "./shared/errors/custom-errors";
 
 const app = express();
 
@@ -8,6 +10,14 @@ app.get("/", (req: Request, res: Response) => {
   });
 });
 
+
+app.use((req: Request, res: Response, next: NextFunction) => {
+  next(
+    new NotFound(`Route ${req.route} ${req.originalUrl} was not found`),
+  );
+});
+
+app.use(errorHandler)
 const PORT = 9000;
 
 app.listen(PORT, () => {
