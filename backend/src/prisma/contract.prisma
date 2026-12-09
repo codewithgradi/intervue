@@ -1,0 +1,14 @@
+// use prisma-8
+
+namespace public {
+  model User {
+    id        Int      @id @default(autoincrement())
+    email     String   @unique
+    name      String?
+    role      String   @default("member")
+    age       Int?
+    createdAt DateTime @default(now()) @map("created_at")
+
+    @@map("user")
+  }
+}
