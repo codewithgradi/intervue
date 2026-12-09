@@ -1,0 +1,52 @@
+[
+  {
+    "id": "dropConstraint.user.user_password_key",
+    "label": "Drop constraint \"user_password_key\" on \"user\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "unique",
+        "name": "user_password_key",
+        "table": "user"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure constraint \"user_password_key\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "user_password_key",
+          "public",
+          "\"public\".\"user\""
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "constraint \"user_password_key\" on \"user\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop constraint \"user_password_key\"",
+        "sql": "ALTER TABLE \"public\".\"user\" DROP CONSTRAINT \"user_password_key\""
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify constraint \"user_password_key\" does not exist",
+        "sql": "SELECT NOT EXISTS (SELECT 1 AS \"one\" FROM \"pg_constraint\" AS \"c\" INNER JOIN \"pg_namespace\" AS \"n\" ON \"n\".\"oid\" = \"c\".\"connamespace\" WHERE (\"c\".\"conname\" = $1 AND \"n\".\"nspname\" = $2 AND \"c\".\"conrelid\" = to_regclass($3))) AS \"result\"",
+        "params": [
+          "user_password_key",
+          "public",
+          "\"public\".\"user\""
+        ],
+        "expectation": {
+          "expects": "absent",
+          "object": "constraint \"user_password_key\" on \"user\""
+        }
+      }
+    ]
+  }
+]

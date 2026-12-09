@@ -1,0 +1,49 @@
+[
+  {
+    "id": "alterNullability.dropNotNull.user.last_loged_out_at",
+    "label": "Drop NOT NULL on \"user\".\"last_loged_out_at\"",
+    "operationClass": "widening",
+    "target": {
+      "id": "postgres",
+      "details": {
+        "schema": "public",
+        "objectType": "column",
+        "name": "last_loged_out_at",
+        "table": "user"
+      }
+    },
+    "precheck": [
+      {
+        "description": "ensure column \"last_loged_out_at\" exists",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3)) AS \"result\"",
+        "params": [
+          "public",
+          "user",
+          "last_loged_out_at"
+        ],
+        "expectation": {
+          "expects": "present",
+          "object": "column \"last_loged_out_at\" on \"user\""
+        }
+      }
+    ],
+    "execute": [
+      {
+        "description": "drop NOT NULL on \"last_loged_out_at\"",
+        "sql": "ALTER TABLE \"public\".\"user\" ALTER COLUMN \"last_loged_out_at\" DROP NOT NULL"
+      }
+    ],
+    "postcheck": [
+      {
+        "description": "verify column \"last_loged_out_at\" is nullable",
+        "sql": "SELECT EXISTS (SELECT 1 AS \"one\" FROM \"information_schema\".\"columns\" WHERE (\"table_schema\" = $1 AND \"table_name\" = $2 AND \"column_name\" = $3 AND \"is_nullable\" = $4)) AS \"result\"",
+        "params": [
+          "public",
+          "user",
+          "last_loged_out_at",
+          "YES"
+        ]
+      }
+    ]
+  }
+]

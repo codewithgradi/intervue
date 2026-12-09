@@ -2,12 +2,14 @@
 
 namespace public {
   model User {
-    id        Int      @id @default(autoincrement())
-    email     String   @unique
-    name      String?
-    role      String   @default("member")
-    age       Int?
-    createdAt DateTime @default(now()) @map("created_at")
+    id             Int       @id @default(autoincrement())
+    email          String    @unique
+    password       String
+    name           String
+    role           String?   @default("member")
+    subscription   String?   @default("free") @map("subcription")
+    createdAt      DateTime  @default(now()) @map("created_at")
+    lastLogedOutAt DateTime? @map("last_loged_out_at")
 
     @@map("user")
   }
