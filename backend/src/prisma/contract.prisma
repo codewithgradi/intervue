@@ -12,8 +12,28 @@ namespace public {
     lastLogedOutAt DateTime?      @map("last_loged_out_at")
     refreshTokens  RefreshToken[]
     interviews     Interview[]
+    profile        Profile?
 
     @@map("user")
+  }
+
+  model Profile {
+    id              Int      @id @default(autoincrement())
+    userId          Int      @unique @map("user_id")
+    headline        String?
+    bio             String?
+    targetRole      String?  @map("target_role")
+    experienceYears Int?     @default(0) @map("experience_years")
+    skills          String?
+    location        String?
+    avatarUrl       String?  @map("avatar_url")
+    createdAt       DateTime @default(now()) @map("created_at")
+    updatedAt       DateTime @onCreate(now()) @onUpdate(now()) @map("updated_at")
+
+    user            User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+    @@index([userId])
+    @@map("profile")
   }
 
   model RefreshToken {

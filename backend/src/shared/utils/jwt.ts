@@ -7,7 +7,7 @@ if (!JWT_SECRET) {
   throw new Error("JWT_SECRET is required");
 }
 
-const ACCESS_TOKEN_TTL = "20s";
+const ACCESS_TOKEN_TTL = "15m";
 export const REFRESH_TOKEN_TTL_DAYS = 7;
 
 export interface AccessTokenPayload {

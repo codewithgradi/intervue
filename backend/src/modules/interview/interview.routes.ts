@@ -15,7 +15,7 @@ const upload = multer({
   limits: { fileSize: 15 * 1024 * 1024 },
 });
 
-// router.use(authenticate);
+router.use(authenticate);
 
 router.post("/start", (req: Request, res: Response, next: NextFunction) =>
   interviewController.start(req, res, next),
