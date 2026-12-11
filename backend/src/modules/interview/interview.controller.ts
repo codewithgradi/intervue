@@ -22,7 +22,7 @@ export class InterviewController {
     }
   }
 
-  async turn(req: Request, res: Response, next: NextFunction) {
+  async turn(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const { sessionId } = sessionIdParamSchema.parse(req.params);
       const parsedBody = userTranscript.parse(req.body);

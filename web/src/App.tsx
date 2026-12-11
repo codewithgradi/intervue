@@ -1,5 +1,11 @@
+import InterviewSimulator from "./test";
+
 function App() {
-  return <div>Helllo world</div>;
+  return (
+    <div>
+      <InterviewSimulator />
+    </div>
+  );
 }
 
 export default App;
