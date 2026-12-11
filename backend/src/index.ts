@@ -1,30 +1,47 @@
-import express, { type NextFunction, type Request, type Response } from "express";
+import "dotenv/config";
+import express, {
+  type NextFunction,
+  type Request,
+  type Response,
+} from "express";
 import { errorHandler } from "./shared/middleware/error-handler";
 import { NotFound } from "./shared/errors/custom-errors";
-import authRoutes from '../src/modules/auth/auth.routes'
+import { createCorsMiddleware } from "./shared/cors/cors.config";
+import { connectRedis } from "./modules/interview/interview.session.strore"; // update path if needed
+import authRoutes from "./modules/auth/auth.routes";
+import interviewRoutes from "./modules/interview/interview.routes";
 
 const app = express();
+const PORT = Number(process.env.PORT) || 9000;
 
-app.use(express.json())
+app.use(createCorsMiddleware());
+app.use(express.json());
 
-app.get("/", (req: Request, res: Response) => {
+app.get("/", (_req: Request, res: Response) => {
   return res.status(200).json({
     message: "Server is healthy",
   });
 });
 
-app.use('/api/auth',authRoutes);
+app.use("/api/auth", authRoutes);
+app.use("/api/interview", interviewRoutes);
 
 app.use((req: Request, res: Response, next: NextFunction) => {
-  next(
-    new NotFound(`Route ${req.route} ${req.originalUrl} was not found`),
-  );
+  next(new NotFound(`Route ${req.method} ${req.originalUrl} was not found`));
 });
 
-app.use(errorHandler)
+app.use(errorHandler);
 
-const PORT = 9000;
+async function bootstrap() {
+  try {
+    await connectRedis();
+    app.listen(PORT, () => {
+      console.log(`Server running on http://localhost:${PORT}`);
+    });
+  } catch (err) {
+    console.error("Failed to start server:", err);
+    process.exit(1);
+  }
+}
 
-app.listen(PORT, () => {
-  console.log(`Listining to PORT : http://localhost:${PORT}`);
-});
+bootstrap();

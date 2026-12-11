@@ -11,6 +11,7 @@ namespace public {
     createdAt      DateTime       @default(now()) @map("created_at")
     lastLogedOutAt DateTime?      @map("last_loged_out_at")
     refreshTokens  RefreshToken[]
+    interviews     Interview[]
 
     @@map("user")
   }
@@ -31,5 +32,45 @@ namespace public {
     @@index([userId])
     @@index([expiresAt])
     @@map("refresh_token")
+  }
+
+  model Interview {
+    id            Int             @id @default(autoincrement())
+    userId        Int             @map("user_id")
+    targetRole    String          @map("target_role")
+    maxQuestions  Int             @default(8) @map("max_questions")
+    questionCount Int             @default(0) @map("question_count")
+    status        String          @default("completed")
+    overallScore  Int?            @map("overall_score")
+    summary       String?
+    startedAt     DateTime?       @map("started_at")
+    completedAt   DateTime        @default(now()) @map("completed_at")
+    createdAt     DateTime        @default(now()) @map("created_at")
+
+    user          User            @relation(fields: [userId], references: [id], onDelete: Cascade)
+    turns         InterviewTurn[]
+
+    @@index([userId, createdAt])
+    @@index([status])
+    @@map("interview")
+  }
+
+  model InterviewTurn {
+    id            Int       @id @default(autoincrement())
+    interviewId   Int       @map("interview_id")
+    questionIndex Int       @map("question_index")
+    questionText  String    @map("question_text")
+    userAnswer    String    @map("user_answer")
+    feedback      String?
+    score         Int?
+    askedAt       DateTime? @map("asked_at")
+    answeredAt    DateTime? @map("answered_at")
+    createdAt     DateTime  @default(now()) @map("created_at")
+
+    interview     Interview @relation(fields: [interviewId], references: [id], onDelete: Cascade)
+
+    @@unique([interviewId, questionIndex])
+    @@index([interviewId])
+    @@map("interview_turn")
   }
 }
