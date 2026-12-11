@@ -2,15 +2,34 @@
 
 namespace public {
   model User {
-    id             Int       @id @default(autoincrement())
-    email          String    @unique
+    id             Int            @id @default(autoincrement())
+    email          String         @unique
     password       String
     name           String
-    role           String?   @default("member")
-    subscription   String?   @default("free") @map("subcription")
-    createdAt      DateTime  @default(now()) @map("created_at")
-    lastLogedOutAt DateTime? @map("last_loged_out_at")
+    role           String?        @default("member")
+    subscription   String?        @default("free") @map("subcription")
+    createdAt      DateTime       @default(now()) @map("created_at")
+    lastLogedOutAt DateTime?      @map("last_loged_out_at")
+    refreshTokens  RefreshToken[]
 
     @@map("user")
+  }
+
+  model RefreshToken {
+    id           Int           @id @default(autoincrement())
+    userId       Int           @map("user_id")
+    tokenHash    String        @unique @map("token_hash")
+    expiresAt    DateTime      @map("expires_at")
+    revokedAt    DateTime?     @map("revoked_at")
+    replacedById Int?          @unique @map("replaced_by_id")
+    createdAt    DateTime      @default(now()) @map("created_at")
+
+    user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+    replacedBy   RefreshToken? @relation("RefreshTokenRotation", fields: [replacedById], references: [id], onDelete: SetNull)
+    replaces     RefreshToken? @relation("RefreshTokenRotation")
+
+    @@index([userId])
+    @@index([expiresAt])
+    @@map("refresh_token")
   }
 }

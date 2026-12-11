@@ -1,3 +1,4 @@
+// auth.types.ts
 import type { Request } from "express";
 
 export interface AuthUser {
@@ -8,4 +9,9 @@ export interface AuthUser {
 
 export interface AuthRequest extends Request {
   user?: AuthUser;
+}
+
+export interface TokenPair {
+  accessToken: string;
+  refreshToken: string;
 }
