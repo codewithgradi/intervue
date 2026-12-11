@@ -4,7 +4,7 @@ import Cookies from "js-cookie";
 export const API_BASE_URL =
   process.env.NODE_ENV == "development"
     ? process.env.NEXT_PUBLIC_DEVELOPMENT_URL
-    : process.env.NEXT_PUBLIC_PRODUCTION_URL;
+    : process.env.NEXT_PUBLIC_PRODUCTION_URL + "/api";
 
 // Helper to get headers with the access token attached from cookies using js-cookie
 const getHeaders = () => {
@@ -56,11 +56,14 @@ async function handleResponse<T>(
       try {
         const storedRefreshToken = Cookies.get("refreshToken");
 
-        const refreshResponse = await originalFetch(`${API_BASE_URL}/refresh`, {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ refreshToken: storedRefreshToken }),
-        });
+        const refreshResponse = await originalFetch(
+          `${API_BASE_URL}/auth/refresh`,
+          {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ refreshToken: storedRefreshToken }),
+          },
+        );
 
         if (!refreshResponse.ok) {
           throw new Error("Refresh token expired or invalid");
