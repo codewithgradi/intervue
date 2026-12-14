@@ -2,6 +2,7 @@
 
 import { useState } from "react";
 import Cookies from "js-cookie";
+import { authTokenStore } from "@/api/client/apiClient";
 import {
   LoginRequest,
   LoginResponse,
@@ -52,10 +53,17 @@ function extractTokens(payload: unknown): {
   return { accessToken, refreshToken };
 }
 
-function saveAuthCookies(payload: unknown) {
+function saveAuthState(payload: unknown) {
   if (typeof window === "undefined") return;
 
   const { accessToken, refreshToken } = extractTokens(payload);
+
+  if (accessToken || refreshToken) {
+    authTokenStore.setTokens(
+      accessToken ?? authTokenStore.getAccessToken(),
+      refreshToken ?? authTokenStore.getRefreshToken(),
+    );
+  }
 
   if (accessToken) {
     Cookies.set("jwt", accessToken, { ...COOKIE_OPTIONS, expires: 1 });
@@ -70,9 +78,10 @@ function saveAuthCookies(payload: unknown) {
   }
 }
 
-function clearAuthCookies() {
+function clearAuthState() {
   if (typeof window === "undefined") return;
 
+  authTokenStore.clearTokens();
   Cookies.remove("jwt", { path: "/" });
   Cookies.remove("accessToken", { path: "/" });
   Cookies.remove("refreshToken", { path: "/" });
@@ -135,7 +144,7 @@ export function useAuthService() {
     setError(null);
     try {
       const user = await authService.login(body);
-      saveAuthCookies(user);
+      saveAuthState(user);
       return user;
     } catch (err: unknown) {
       setError(normalizeError(err, "Login failed"));
@@ -150,6 +159,7 @@ export function useAuthService() {
   ): Promise<LoginResponse | null> => {
     const tokenToUse =
       refreshToken ??
+      authTokenStore.getRefreshToken() ??
       (typeof window !== "undefined" ? Cookies.get("refreshToken") : undefined);
 
     if (!tokenToUse) {
@@ -170,7 +180,7 @@ export function useAuthService() {
     setError(null);
     try {
       const user = await authService.refresh(tokenToUse);
-      saveAuthCookies(user);
+      saveAuthState(user);
       return user;
     } catch (err: unknown) {
       setError(normalizeError(err, "Please log in again"));
@@ -188,7 +198,7 @@ export function useAuthService() {
     } catch (err: unknown) {
       setError(normalizeError(err, "Logout failed"));
     } finally {
-      clearAuthCookies();
+      clearAuthState();
       setLoading(false);
     }
   };
@@ -198,7 +208,7 @@ export function useAuthService() {
     setError(null);
     try {
       const res = await authService.register(body);
-      saveAuthCookies(res);
+      saveAuthState(res);
       return res;
     } catch (err: unknown) {
       setError(normalizeError(err, "Registration failed"));

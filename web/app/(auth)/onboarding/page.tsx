@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { useState, useEffect, useRef } from "react";
 import Image from "next/image";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
@@ -156,12 +156,33 @@ export default function OnboardingPage() {
   const [formData, setFormData] =
     useState<ProfileOnboardingData>(INITIAL_PROFILE);
   const [pulseMessage, setPulseMessage] = useState<string | null>(null);
+  const [avatarLoadFailed, setAvatarLoadFailed] = useState(false);
+
+  const pulseTimeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   useEffect(() => {
     if (error) {
       setDismissedError(false);
     }
   }, [error]);
+
+  useEffect(() => {
+    return () => {
+      if (pulseTimeoutRef.current) {
+        clearTimeout(pulseTimeoutRef.current);
+      }
+    };
+  }, []);
+
+  const triggerPulse = (message: string, durationMs: number) => {
+    if (pulseTimeoutRef.current) {
+      clearTimeout(pulseTimeoutRef.current);
+    }
+    setPulseMessage(message);
+    pulseTimeoutRef.current = setTimeout(() => {
+      setPulseMessage(null);
+    }, durationMs);
+  };
 
   const currentStep = STEPS[stepIndex];
   const progressPercent = Math.round(((stepIndex + 1) / STEPS.length) * 100);
@@ -191,11 +212,7 @@ export default function OnboardingPage() {
     if (loading) return;
     const nextSkipped = { ...skippedSteps, [currentStep.key]: false };
     setSkippedSteps(nextSkipped);
-    setPulseMessage(currentStep.encouragement);
-
-    setTimeout(() => {
-      setPulseMessage(null);
-    }, 320);
+    triggerPulse(currentStep.encouragement, 320);
 
     await advanceOrFinish(formData, nextSkipped);
   };
@@ -206,14 +223,13 @@ export default function OnboardingPage() {
       ...formData,
       [currentStep.key]: currentStep.key === "experience_years" ? null : "",
     };
+    if (currentStep.key === "avatar_url") {
+      setAvatarLoadFailed(false);
+    }
     const nextSkipped = { ...skippedSteps, [currentStep.key]: true };
     setFormData(clearedData);
     setSkippedSteps(nextSkipped);
-    setPulseMessage("Skipped");
-
-    setTimeout(() => {
-      setPulseMessage(null);
-    }, 220);
+    triggerPulse("Skipped", 220);
 
     await advanceOrFinish(clearedData, nextSkipped);
   };
@@ -223,10 +239,12 @@ export default function OnboardingPage() {
     await submitAndRedirect(ALL_NULL_PROFILE_INPUT);
   };
 
+  const trimmedAvatar = formData.avatar_url.trim();
   const isValidImageUrl =
-    formData.avatar_url.startsWith("https://") ||
-    formData.avatar_url.startsWith("http://") ||
-    formData.avatar_url.startsWith("/");
+    !avatarLoadFailed &&
+    (trimmedAvatar.startsWith("https://") ||
+      trimmedAvatar.startsWith("http://") ||
+      trimmedAvatar.startsWith("/"));
 
   const visibleError = dismissedError ? null : error;
 
@@ -285,7 +303,13 @@ export default function OnboardingPage() {
           )}
 
           {/* Progress Track */}
-          <div className="relative h-3 flex-1 overflow-hidden rounded-full bg-slate-100">
+          <div
+            role="progressbar"
+            aria-valuenow={progressPercent}
+            aria-valuemin={0}
+            aria-valuemax={100}
+            className="relative h-3 flex-1 overflow-hidden rounded-full bg-slate-100"
+          >
             <div
               className="h-full rounded-full bg-purple-600 transition-all duration-300 ease-out"
               style={{ width: `${progressPercent}%` }}
@@ -406,10 +430,11 @@ export default function OnboardingPage() {
                 <div className="relative h-12 w-12 shrink-0 overflow-hidden rounded-full border border-slate-200 bg-white">
                   {isValidImageUrl ? (
                     <Image
-                      src={formData.avatar_url}
+                      src={trimmedAvatar}
                       alt="Avatar preview"
                       fill
                       unoptimized
+                      onError={() => setAvatarLoadFailed(true)}
                       className="object-cover"
                     />
                   ) : (
@@ -422,6 +447,7 @@ export default function OnboardingPage() {
                   type="url"
                   value={formData.avatar_url}
                   onChange={(e) => {
+                    setAvatarLoadFailed(false);
                     setSkippedSteps((prev) => ({
                       ...prev,
                       avatar_url: false,
@@ -461,7 +487,7 @@ export default function OnboardingPage() {
             <button
               type="submit"
               disabled={loading}
-              className="flex w-full cursor-pointer items-center justify-center rounded-xl bg-purple-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-purple-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
+              className="flex w-full cursor-pointer items-center justify-center rounded-xl bg-purple-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-purple-700 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
             >
               {loading
                 ? "Saving..."
