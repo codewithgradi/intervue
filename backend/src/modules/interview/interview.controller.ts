@@ -1,4 +1,4 @@
-import type { NextFunction, Request, Response } from "express";
+import type { NextFunction, Response } from "express";
 import { interviewService } from "./interview.service.js";
 import {
   sessionIdParamSchema,
@@ -6,12 +6,20 @@ import {
   userTranscript,
 } from "./interview.schema.js";
 import type { AuthRequest } from "../auth/auth.types.js";
+import { Unauthorized } from "../../shared/errors/custom-errors.js";
 
 export class InterviewController {
   async start(req: AuthRequest, res: Response, next: NextFunction) {
     try {
+      if (!req.user?.id) {
+        return next(new Unauthorized("Access denied: please login"));
+      }
+
       const parsedBody = startInterviewSchema.parse(req.body);
-      const data = await interviewService.startInterview(parsedBody);
+      const data = await interviewService.startInterview({
+        ...parsedBody,
+        userId: String(req.user.id),
+      });
 
       return res.status(201).json({
         success: true,

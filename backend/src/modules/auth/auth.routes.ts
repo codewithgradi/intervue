@@ -11,7 +11,7 @@ router.post("/register", (req: Request, res: Response) =>
 router.post("/login", (req: Request, res: Response) =>
   authController.login(req, res),
 );
-router.post("/refresh", (req: Request, res: Response) =>
+router.post("/refresh",(req: Request, res: Response) =>
   authController.refresh(req, res),
 );
 router.get("/me", authenticate, (req: Request, res: Response) =>

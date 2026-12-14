@@ -56,7 +56,7 @@ export class ProfileService {
       headline: input.headline ?? null,
       bio: input.bio ?? null,
       targetRole: input.targetRole ?? null,
-      experienceYears: input.experienceYears ?? 0,
+      experienceYears: input.experienceYears ?? null,
       skills: input.skills ?? null,
       location: input.location ?? null,
       avatarUrl: input.avatarUrl ?? null,

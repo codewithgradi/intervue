@@ -1,74 +1,131 @@
 "use client";
 
-import { useState } from "react";
+import { Suspense, useState, useEffect, useMemo } from "react";
+import { useParams } from "next/navigation";
 import { AppShell } from "@/components/AppShell";
 import { TurnFeedbackCard } from "@/components/TurnFeedbackCard";
 import { OverallSummaryCard } from "@/components/OverallSummaryCard";
-import type { InterviewRecord } from "@/types/interview";
+import { useFeedback } from "@/api/hooks/useFeedback";
+import type { InterviewRecord, InterviewTurnRecord } from "@/types/interview";
 
-const SAMPLE_INTERVIEW: InterviewRecord = {
-  id: 1,
-  user_id: 1,
-  target_role: "Backend Engineer",
-  max_questions: 2,
-  question_count: 2,
-  status: "completed",
-  overall_score: 84,
-  summary:
-    "Clear structure across both responses with strong ownership. Add concrete latency or throughput numbers in your Result step to push scores above 90%.",
-  started_at: "2026-12-13T10:00:00.000Z",
-  completed_at: "2026-12-13T10:14:00.000Z",
-  turns: [
-    {
-      id: 101,
-      interview_id: 1,
-      question_index: 1,
-      question_text:
-        "Describe a production bottleneck you diagnosed and fixed.",
-      user_answer:
-        "An API endpoint slowed down during peak traffic due to N+1 queries. I introduced batched queries and indexing, cutting response time significantly.",
-      feedback:
-        "Good problem diagnosis and clear technical fix. Quantify the exact latency drop.",
-      score: 86,
-      star_breakdown: {
-        situation: "Endpoint latency spiked under peak concurrent requests.",
-        task: "Restore fast response times without dropping request volume.",
-        action:
-          "Identified N+1 queries, added indexes, and batched data loading.",
-        result: "Response times dropped consistently during peak load.",
-      },
-    },
-    {
-      id: 102,
-      interview_id: 1,
-      question_index: 2,
-      question_text:
-        "How do you handle conflicting requirements from stakeholders?",
-      user_answer:
-        "I clarify trade-offs on scope and timeline, document options clearly, and align on a phased rollout.",
-      feedback:
-        "Practical, calm approach. Mention how you confirm success criteria before building.",
-      score: 82,
-      star_breakdown: {
-        situation:
-          "Two stakeholders requested competing priorities for the same release.",
-        task: "Deliver core value on schedule without scope creep.",
-        action:
-          "Laid out trade-offs transparently and proposed a two-phase delivery.",
-        result:
-          "Both stakeholders agreed on the phased plan and shipped on time.",
-      },
-    },
-  ],
+type HydratedTurnRecord = InterviewTurnRecord & {
+  id: number;
+  interview_id: number;
 };
 
-export default function InterviewFeedbackPage() {
-  const interview = SAMPLE_INTERVIEW;
+function FeedbackPageContent() {
+  const params = useParams<{ id?: string }>();
+  const rawId = Array.isArray(params?.id) ? params.id[0] : params?.id;
+  const parsedInterviewId = Number(rawId);
+  const interviewId =
+    Number.isFinite(parsedInterviewId) && parsedInterviewId > 0
+      ? parsedInterviewId
+      : 0;
+
+  const { interviewData, loadingInterview, error, fetchInterview } =
+    useFeedback();
+
   const [index, setIndex] = useState(0);
   const [showOverall, setShowOverall] = useState(false);
+  const [turnOverrides, setTurnOverrides] = useState<
+    Record<number, { score: number; feedback: string }>
+  >({});
 
-  const currentTurn = interview.turns[index];
-  const isLastTurn = index === interview.turns.length - 1;
+  useEffect(() => {
+    if (interviewId > 0) {
+      void fetchInterview(interviewId).catch(() => {});
+    }
+  }, [interviewId, fetchInterview]);
+
+  const turns: HydratedTurnRecord[] = useMemo(() => {
+    const rawTurns = interviewData?.turns ?? [];
+    return rawTurns
+      .filter(
+        (t): t is HydratedTurnRecord => typeof t.id === "number" && t.id > 0,
+      )
+      .map((t) => {
+        const override = turnOverrides[t.id];
+        return {
+          ...t,
+          id: t.id,
+          interview_id: t.interview_id ?? interviewId,
+          score: override ? override.score : (t.score ?? null),
+          feedback: override ? override.feedback : (t.feedback ?? null),
+        };
+      });
+  }, [interviewData, turnOverrides, interviewId]);
+
+  const interview: InterviewRecord | null = useMemo(() => {
+    if (!interviewData) return null;
+    return {
+      ...interviewData,
+      id: interviewData.id ?? interviewId,
+      overall_score: interviewData.overall_score ?? null,
+      summary: interviewData.summary ?? "",
+      turns,
+    };
+  }, [interviewData, interviewId, turns]);
+
+  const handleFeedbackUpdated = (
+    turnId: number,
+    score: number,
+    feedback: string,
+  ) => {
+    setTurnOverrides((prev) => ({
+      ...prev,
+      [turnId]: { score, feedback },
+    }));
+  };
+
+  if (!interviewId) {
+    return (
+      <AppShell>
+        <div className="mx-auto max-w-3xl rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700">
+          Missing or invalid interview ID in route parameters.
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (loadingInterview) {
+    return (
+      <AppShell>
+        <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+          Loading interview turns...
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (error || !interview) {
+    return (
+      <AppShell>
+        <div className="mx-auto max-w-3xl space-y-3 rounded-2xl border border-rose-200 bg-rose-50 p-6 text-sm text-rose-700">
+          <p>{error || "Could not load interview feedback."}</p>
+          <button
+            type="button"
+            onClick={() => void fetchInterview(interviewId).catch(() => {})}
+            className="cursor-pointer rounded-xl bg-purple-600 px-4 py-2 text-xs font-semibold text-white hover:bg-purple-700"
+          >
+            Retry
+          </button>
+        </div>
+      </AppShell>
+    );
+  }
+
+  if (turns.length === 0) {
+    return (
+      <AppShell>
+        <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+          No recorded turns were found for this interview session.
+        </div>
+      </AppShell>
+    );
+  }
+
+  const currentTurn = turns[index];
+  const isLastTurn = index >= turns.length - 1;
 
   const handleNext = () => {
     if (!isLastTurn) {
@@ -81,18 +138,20 @@ export default function InterviewFeedbackPage() {
   return (
     <AppShell>
       <div className="mx-auto max-w-3xl space-y-6">
-        {!showOverall ? (
+        {!showOverall && currentTurn ? (
           <>
             <div className="flex items-center justify-between text-xs font-semibold text-slate-500">
               <span>Question feedback</span>
               <span>
-                {index + 1} / {interview.turns.length}
+                {index + 1} / {turns.length}
               </span>
             </div>
 
             <TurnFeedbackCard
+              key={currentTurn.id}
               turn={currentTurn}
-              totalQuestions={interview.turns.length}
+              totalQuestions={turns.length}
+              onFeedbackUpdated={handleFeedbackUpdated}
             />
 
             <div className="flex items-center justify-between">
@@ -133,5 +192,21 @@ export default function InterviewFeedbackPage() {
         )}
       </div>
     </AppShell>
+  );
+}
+
+export default function InterviewFeedbackPage() {
+  return (
+    <Suspense
+      fallback={
+        <AppShell>
+          <div className="mx-auto max-w-3xl rounded-2xl border border-slate-200 bg-white p-6 text-sm text-slate-600">
+            Loading feedback...
+          </div>
+        </AppShell>
+      }
+    >
+      <FeedbackPageContent />
+    </Suspense>
   );
 }

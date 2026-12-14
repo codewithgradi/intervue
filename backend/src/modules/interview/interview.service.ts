@@ -6,11 +6,12 @@ import {
   saveSession,
   type InterviewSession,
   type InterviewTurn,
-} from "../interview/interview.session.strore"; 
-import type { StartInterviewInput } from "./interview.schema.js";
+} from "../interview/interview.session.strore";
+import type { StartInterviewServiceInput } from "./interview.schema.js";
 
 interface NextQuestionContext {
   role: string;
+  roleLevel: string;
   history: InterviewTurn[];
   questionNumber: number;
   maxQuestions: number;
@@ -21,11 +22,13 @@ export interface TurnAnswerInput {
 }
 
 export class InterviewService {
-  async startInterview(input: StartInterviewInput) {
+  async startInterview(input: StartInterviewServiceInput) {
     const sessionId = crypto.randomUUID();
+    const roleLevel = input.roleLevel || "junior";
 
     const firstQuestion = await this.generateNextQuestion({
       role: input.role,
+      roleLevel,
       history: [],
       questionNumber: 1,
       maxQuestions: input.maxQuestions,
@@ -35,6 +38,7 @@ export class InterviewService {
       sessionId,
       userId: input.userId,
       role: input.role,
+      roleLevel,
       maxQuestions: input.maxQuestions,
       status: "in_progress",
       turns: [
@@ -53,6 +57,7 @@ export class InterviewService {
       completed: false,
       questionIndex: 1,
       maxQuestions: input.maxQuestions,
+      roleLevel,
       questionText: firstQuestion,
     };
   }
@@ -87,8 +92,11 @@ export class InterviewService {
     }
 
     const nextQuestionNumber = session.turns.length + 1;
+    const roleLevel = session.roleLevel || "junior";
+
     const nextQuestion = await this.generateNextQuestion({
       role: session.role,
+      roleLevel,
       history: session.turns,
       questionNumber: nextQuestionNumber,
       maxQuestions: session.maxQuestions,
@@ -107,6 +115,7 @@ export class InterviewService {
       transcript,
       questionIndex: nextQuestionNumber,
       maxQuestions: session.maxQuestions,
+      roleLevel,
       questionText: nextQuestion,
     };
   }
@@ -212,7 +221,8 @@ export class InterviewService {
       .join("\n\n");
 
     const systemPrompt = [
-      `You are conducting a spoken voice interview for the role: "${ctx.role}".`,
+      `You are conducting a spoken voice interview for a ${ctx.roleLevel} "${ctx.role}".`,
+      `Calibrate question depth and expectations for a ${ctx.roleLevel} candidate.`,
       `This is question ${ctx.questionNumber} of ${ctx.maxQuestions}.`,
       "Ask ONE clear, concise question designed to be read aloud via text-to-speech.",
       "Do not use markdown formatting, bullet points, code blocks, or emojis.",
@@ -221,8 +231,8 @@ export class InterviewService {
 
     const userPrompt =
       ctx.history.length > 0
-        ? `Prior Interview Transcript:\n${formattedHistory}\n\nGenerate question ${ctx.questionNumber}.`
-        : `Start the interview with question 1 for "${ctx.role}".`;
+        ? `Prior Interview Transcript:\n${formattedHistory}\n\nGenerate question ${ctx.questionNumber} for a ${ctx.roleLevel} "${ctx.role}".`
+        : `Start the interview with question 1 for a ${ctx.roleLevel} "${ctx.role}".`;
 
     const response = await fetch(
       "https://openrouter.ai/api/v1/chat/completions",

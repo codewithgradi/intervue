@@ -12,7 +12,8 @@ export interface InterviewSession {
   sessionId: string;
   userId: string;
   role: string;
-  maxQuestions: number; // e.g. 8 to 10
+  roleLevel: string;
+  maxQuestions: number;
   status: "in_progress" | "completed" | "abandoned";
   finalizing?: boolean;
   turns: InterviewTurn[];

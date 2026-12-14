@@ -2,13 +2,14 @@
 
 import { useState } from "react";
 
-interface InterviewVoiceStageProps {
+export interface InterviewVoiceStageProps {
   targetRole: string;
   questionIndex: number;
   totalQuestions: number;
   questionText: string;
   isSpeaking: boolean;
   isListening: boolean;
+  isThinking?: boolean;
   transcript: string;
   interimTranscript: string;
   voiceSupported: boolean;
@@ -27,6 +28,7 @@ export function InterviewVoiceStage({
   questionText,
   isSpeaking,
   isListening,
+  isThinking = false,
   transcript,
   interimTranscript,
   voiceSupported,
@@ -43,15 +45,17 @@ export function InterviewVoiceStage({
     .filter(Boolean)
     .join(" ")
     .trim();
-  const statusLabel = isSpeaking
-    ? "Interviewer speaking..."
-    : isListening
-      ? "Listening to your answer..."
-      : "Mic paused";
+
+  const statusLabel = isThinking
+    ? "Interviewer thinking..."
+    : isSpeaking
+      ? "Interviewer speaking..."
+      : isListening
+        ? "Listening to your answer..."
+        : "Mic paused";
 
   return (
-    <div className="mx-auto max-w-2xl space-y-6">
-      {/* Top Progress Header */}
+    <div className="mx-auto w-full max-w-2xl space-y-6">
       <div className="space-y-2">
         <div className="flex items-center justify-between text-xs font-semibold text-slate-600">
           <span>{targetRole}</span>
@@ -68,18 +72,18 @@ export function InterviewVoiceStage({
         </div>
       </div>
 
-      {/* Main Voice Interview Card */}
-      <section className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 sm:p-8">
-        {/* Status Bar + Replay Button */}
+      <section className="space-y-6 rounded-2xl border border-slate-200 bg-white p-6 shadow-sm sm:p-8">
         <div className="flex items-center justify-between gap-3 border-b border-slate-100 pb-4">
           <div className="flex items-center gap-2.5">
             <span
               className={`h-2.5 w-2.5 rounded-full ${
-                isSpeaking
-                  ? "animate-pulse bg-purple-600"
-                  : isListening
-                    ? "animate-pulse bg-emerald-500"
-                    : "bg-slate-300"
+                isThinking
+                  ? "animate-pulse bg-amber-500"
+                  : isSpeaking
+                    ? "animate-pulse bg-purple-600"
+                    : isListening
+                      ? "animate-pulse bg-emerald-500"
+                      : "bg-slate-300"
               }`}
             />
             <span className="text-xs font-semibold text-slate-700">
@@ -96,7 +100,6 @@ export function InterviewVoiceStage({
           </button>
         </div>
 
-        {/* Spoken Question */}
         <div className="space-y-1.5">
           <p className="text-xs font-semibold uppercase tracking-wider text-purple-600">
             Question {questionIndex}
@@ -106,7 +109,6 @@ export function InterviewVoiceStage({
           </h1>
         </div>
 
-        {/* Live Transcript / Editable Fallback */}
         <div className="space-y-2">
           <div className="flex items-center justify-between">
             <span className="text-xs font-semibold text-slate-500">
@@ -140,9 +142,11 @@ export function InterviewVoiceStage({
                 </p>
               ) : (
                 <p className="text-slate-400">
-                  {isSpeaking
-                    ? "Wait for the question to finish, or click the mic button to answer immediately..."
-                    : "Start speaking—your words appear here in real time without storing audio files."}
+                  {isThinking
+                    ? "Processing your response and preparing the next prompt..."
+                    : isSpeaking
+                      ? "Wait for the question to finish, or click the mic button to answer immediately..."
+                      : "Start speaking—your words appear here in real time without storing audio files."}
                 </p>
               )}
             </div>
@@ -153,7 +157,6 @@ export function InterviewVoiceStage({
           )}
         </div>
 
-        {/* Controls Footer */}
         <div className="flex flex-col-reverse justify-between gap-3 pt-2 sm:flex-row sm:items-center">
           {voiceSupported ? (
             <button
@@ -180,15 +183,17 @@ export function InterviewVoiceStage({
 
           <button
             type="button"
-            disabled={!combinedAnswer || submitting}
+            disabled={!combinedAnswer || submitting || isThinking}
             onClick={onSubmitAnswer}
             className="cursor-pointer rounded-xl bg-purple-600 px-6 py-2.5 text-sm font-semibold text-white transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-40"
           >
-            {submitting
-              ? "Evaluating session..."
-              : questionIndex === totalQuestions
-                ? "Finish & view feedback"
-                : "Submit answer & next"}
+            {isThinking
+              ? "Sending answer..."
+              : submitting
+                ? "Evaluating session..."
+                : questionIndex === totalQuestions
+                  ? "Finish & view feedback"
+                  : "Submit answer & next"}
           </button>
         </div>
       </section>

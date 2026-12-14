@@ -1,3 +1,4 @@
+// feedback.controller.ts
 import type { NextFunction, Response } from "express";
 import type { AuthRequest } from "../auth/auth.types.js";
 import { AppError } from "../interview/interview.service.js";
@@ -21,6 +22,29 @@ function resolveUserId(req: AuthRequest): number {
 }
 
 export class FeedbackController {
+  async getInterviewDetails(
+    req: AuthRequest,
+    res: Response,
+    next: NextFunction,
+  ) {
+    try {
+      const userId = resolveUserId(req);
+      const { interviewId } = interviewIdParamSchema.parse(req.params);
+
+      const data = await feedbackService.getInterviewWithTurns(
+        userId,
+        interviewId,
+      );
+
+      return res.status(200).json({
+        success: true,
+        data,
+      });
+    } catch (err) {
+      return next(err);
+    }
+  }
+
   async turnFeedback(req: AuthRequest, res: Response, next: NextFunction) {
     try {
       const userId = resolveUserId(req);

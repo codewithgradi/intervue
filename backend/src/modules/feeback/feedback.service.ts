@@ -1,7 +1,14 @@
 import { db } from "../../prisma/db";
 import { AppError } from "../interview/interview.service.js";
-import type { LlmOverallEvaluation, LlmTurnEvaluation, OverallFeedbackResult, TurnFeedbackResult } from "./feedback.types";
+import type {
+  LlmOverallEvaluation,
+  LlmTurnEvaluation,
+  OverallFeedbackResult,
+  TurnFeedbackResult,
+} from "./feedback.types";
 
+const OPENROUTER_CHAT_COMPLETIONS_URL =
+  "https://openrouter.ai/api/v1/chat/completions";
 
 export class FeedbackService {
   private getOpenRouterConfig() {
@@ -19,7 +26,7 @@ export class FeedbackService {
       throw new AppError(502, "Model returned an invalid numeric score");
     }
     const clamped = Math.max(0, Math.min(10, num));
-    return Math.round(clamped * 10) / 10;
+    return Math.round(clamped);
   }
 
   private parseJsonObject<T>(rawContent: string): T {
@@ -43,28 +50,25 @@ export class FeedbackService {
   ): Promise<T> {
     const { apiKey, model } = this.getOpenRouterConfig();
 
-    const response = await fetch(
-      "[https://openrouter.ai/api/v1/chat/completions](https://openrouter.ai/api/v1/chat/completions)",
-      {
-        method: "POST",
-        headers: {
-          Authorization: `Bearer ${apiKey}`,
-          "Content-Type": "application/json",
-          "HTTP-Referer": process.env.APP_URL || "http://localhost:9000",
-          "X-Title": "Intervue AI",
-        },
-        body: JSON.stringify({
-          model,
-          temperature: 0.3,
-          max_tokens: 450,
-          response_format: { type: "json_object" },
-          messages: [
-            { role: "system", content: systemPrompt },
-            { role: "user", content: userPrompt },
-          ],
-        }),
+    const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
+      method: "POST",
+      headers: {
+        Authorization: `Bearer ${apiKey}`,
+        "Content-Type": "application/json",
+        "HTTP-Referer": process.env.APP_URL || "http://localhost:9000",
+        "X-Title": "Intervue AI",
       },
-    );
+      body: JSON.stringify({
+        model,
+        temperature: 0.3,
+        max_tokens: 450,
+        response_format: { type: "json_object" },
+        messages: [
+          { role: "system", content: systemPrompt },
+          { role: "user", content: userPrompt },
+        ],
+      }),
+    });
 
     if (!response.ok) {
       const errorBody = await response.text();
@@ -134,6 +138,49 @@ export class FeedbackService {
       Number.isFinite(interview.overallScore) &&
       Boolean(interview.summary?.trim())
     );
+  }
+
+  async getInterviewWithTurns(userId: number, interviewId: number) {
+    const interview = await db.orm.public.Interview.where({
+      id: interviewId,
+      userId,
+    }).first();
+
+    if (!interview) {
+      throw new AppError(404, "Interview not found for current user");
+    }
+
+    const rawTurns = await db.orm.public.InterviewTurn.where({ interviewId })
+      .orderBy((t) => t.questionIndex.asc())
+      .all();
+
+    const turns = [...rawTurns].sort(
+      (a, b) => a.questionIndex - b.questionIndex,
+    );
+
+    return {
+      id: interview.id,
+      user_id: interview.userId,
+      target_role: interview.targetRole,
+      max_questions: interview.maxQuestions,
+      question_count: interview.questionCount,
+      status: interview.status,
+      overall_score: interview.overallScore ?? null,
+      summary: interview.summary ?? "",
+      started_at: interview.startedAt ? interview.startedAt.toISOString() : "",
+      completed_at: interview.completedAt
+        ? interview.completedAt.toISOString()
+        : "",
+      turns: turns.map((t) => ({
+        id: t.id,
+        interview_id: t.interviewId,
+        question_index: t.questionIndex,
+        question_text: t.questionText,
+        user_answer: t.userAnswer ?? "",
+        feedback: t.feedback ?? null,
+        score: t.score ?? null,
+      })),
+    };
   }
 
   async generateTurnFeedback(
@@ -207,7 +254,10 @@ export class FeedbackService {
       throw new AppError(502, "Model returned empty turn feedback");
     }
 
-    await db.orm.public.InterviewTurn.where({ id: turn.id }).update({
+    await db.orm.public.InterviewTurn.where({
+      id: turn.id,
+      interviewId: interview.id,
+    }).update({
       score,
       feedback,
     });
@@ -286,16 +336,14 @@ export class FeedbackService {
     const averageTurnScore =
       numericScores.length > 0
         ? Math.round(
-            (numericScores.reduce((acc, s) => acc + s, 0) /
-              numericScores.length) *
-              10,
-          ) / 10
+            numericScores.reduce((acc, s) => acc + s, 0) / numericScores.length,
+          )
         : null;
 
     const systemPrompt = [
       "You are a senior hiring manager and interview evaluator.",
       "Review all questions and answers from a candidate's interview session.",
-      'Return ONLY valid JSON with keys: "overallScore" (number from 0 to 10) and "overallFeedback" (clear summary of overall performance, key strengths, recurring weaknesses, and top next steps).',
+      'Return ONLY valid JSON with keys: "overallScore" (integer from 0 to 10) and "overallFeedback" (clear summary of overall performance, key strengths, recurring weaknesses, and top next steps).',
     ].join(" ");
 
     const userPrompt = [
@@ -314,10 +362,8 @@ export class FeedbackService {
     const overallScore =
       averageTurnScore !== null
         ? Math.round(
-            ((averageTurnScore + this.clampScore(evaluation.overallScore)) /
-              2) *
-              10,
-          ) / 10
+            (averageTurnScore + this.clampScore(evaluation.overallScore)) / 2,
+          )
         : this.clampScore(evaluation.overallScore);
 
     const overallFeedback = (evaluation.overallFeedback ?? "").trim();
@@ -325,15 +371,32 @@ export class FeedbackService {
       throw new AppError(502, "Model returned empty overall feedback");
     }
 
-    await db.orm.public.Interview.where({ id: interview.id }).update({
+    await db.orm.public.Interview.where({
+      id: interview.id,
+      userId,
+    }).update({
       overallScore,
       summary: overallFeedback,
     });
 
+    const refreshedInterview = await db.orm.public.Interview.where({
+      id: interview.id,
+      userId,
+    }).first();
+
+    const persistedScore =
+      typeof refreshedInterview?.overallScore === "number" &&
+      Number.isFinite(refreshedInterview.overallScore)
+        ? refreshedInterview.overallScore
+        : overallScore;
+
+    const persistedSummary =
+      refreshedInterview?.summary?.trim() || overallFeedback;
+
     return {
       interviewId: interview.id,
-      overallScore,
-      overallFeedback,
+      overallScore: persistedScore,
+      overallFeedback: persistedSummary,
       totalTurnsEvaluated: turns.length,
       alreadyEvaluated: false,
     };
