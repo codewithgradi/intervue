@@ -233,6 +233,7 @@ export class FeedbackService {
     const systemPrompt = [
       "You are a technical and behavioral interview evaluator.",
       "Evaluate the candidate's answer to a single interview question.",
+      "Questions that are not behavioral questions should not be judged based on STAR method",
       'Return ONLY valid JSON with keys: "score" (number from 0 to 10) and "feedback" (concise, actionable feedback covering strengths, gaps, and how to improve).',
     ].join(" ");
 

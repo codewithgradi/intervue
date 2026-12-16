@@ -228,6 +228,8 @@ export class InterviewService {
     const systemPrompt = [
       `You are conducting a spoken voice interview for a ${ctx.roleLevel} "${ctx.role}".`,
       `Calibrate question depth and expectations for a ${ctx.roleLevel} candidate.`,
+      `If the role is a junior roles include data structure and algorithm questions`,
+      `Question you derive should be a behavioral, data strutures and algorithms, programing and system design , they should be a mix of all`,
       `This is question ${ctx.questionNumber} of ${ctx.maxQuestions}.`,
       "Ask ONE clear, concise question designed to be read aloud via text-to-speech.",
       "Do not use markdown formatting, bullet points, code blocks, or emojis.",
