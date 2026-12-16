@@ -6,8 +6,10 @@ import {
   CreateProfileInput,
   GetProfileResponse,
   ProfileRecord,
+  ProfileUser,
   UpdateProfileInput,
-} from "../services/profileService"; 
+} from "../services/profileService";
+import { authTokenStore } from "@/api/client/apiClient";
 import type { LoginError } from "./useAuthService";
 
 function parseJsonIfString(value: unknown): unknown {
@@ -60,78 +62,113 @@ function normalizeProfileError(
   };
 }
 
+function detectUnauthorized(err: unknown, normalized: LoginError): boolean {
+  const text = `${
+    err instanceof Error ? err.message : ""
+  } ${normalized.message ?? ""}`.toLowerCase();
+
+  return (
+    text.includes("401") ||
+    text.includes("unauthorized") ||
+    text.includes("session expired") ||
+    text.includes("missing refreshtoken")
+  );
+}
+
 export function useProfileService() {
+  const [user, setUser] = useState<ProfileUser | null>(null);
   const [profile, setProfile] = useState<ProfileRecord | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<LoginError | null>(null);
+  const [unauthorized, setUnauthorized] = useState(false);
+
+  const applyResponse = useCallback((res: GetProfileResponse | null) => {
+    if (!res?.data) return;
+    setUser(res.data.user ?? null);
+    setProfile(res.data.profile ?? null);
+  }, []);
+
+  const handleFailure = useCallback((err: unknown, fallback: string) => {
+    const normalized = normalizeProfileError(err, fallback);
+    const isUnauth = detectUnauthorized(err, normalized);
+    setError(normalized);
+    setUnauthorized(isUnauth);
+    if (isUnauth) {
+      authTokenStore.clearTokens();
+    }
+  }, []);
 
   const me = useCallback(async (): Promise<GetProfileResponse | null> => {
     setLoading(true);
     setError(null);
+    setUnauthorized(false);
     try {
       const res = await authService.me();
-      setProfile(res?.data?.profile ?? null);
+      applyResponse(res);
       return res;
     } catch (err: unknown) {
-      setError(normalizeProfileError(err, "Failed to load profile"));
+      handleFailure(err, "Failed to load profile");
       return null;
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [applyResponse, handleFailure]);
 
   const onBoard = useCallback(
     async (body: CreateProfileInput): Promise<GetProfileResponse | null> => {
       setLoading(true);
       setError(null);
+      setUnauthorized(false);
       try {
         const res = await authService.onBoard(body);
-        setProfile(res?.data?.profile ?? null);
+        applyResponse(res);
         return res;
       } catch (err: unknown) {
-        setError(normalizeProfileError(err, "Failed to create profile"));
+        handleFailure(err, "Failed to create profile");
         return null;
       } finally {
         setLoading(false);
       }
     },
-    [],
+    [applyResponse, handleFailure],
   );
 
   const patch = useCallback(
     async (body: UpdateProfileInput): Promise<GetProfileResponse | null> => {
       setLoading(true);
       setError(null);
+      setUnauthorized(false);
       try {
         const res = await authService.patch(body);
-        setProfile(res?.data?.profile ?? null);
+        applyResponse(res);
         return res;
       } catch (err: unknown) {
-        setError(normalizeProfileError(err, "Failed to update profile"));
+        handleFailure(err, "Failed to update profile");
         return null;
       } finally {
         setLoading(false);
       }
     },
-    [],
+    [applyResponse, handleFailure],
   );
 
   const put = useCallback(
     async (body: UpdateProfileInput): Promise<GetProfileResponse | null> => {
       setLoading(true);
       setError(null);
+      setUnauthorized(false);
       try {
         const res = await authService.put(body);
-        setProfile(res?.data?.profile ?? null);
+        applyResponse(res);
         return res;
       } catch (err: unknown) {
-        setError(normalizeProfileError(err, "Failed to update profile"));
+        handleFailure(err, "Failed to update profile");
         return null;
       } finally {
         setLoading(false);
       }
     },
-    [],
+    [applyResponse, handleFailure],
   );
 
   return {
@@ -139,8 +176,10 @@ export function useProfileService() {
     onBoard,
     patch,
     put,
+    user,
     profile,
     loading,
     error,
+    unauthorized,
   };
 }

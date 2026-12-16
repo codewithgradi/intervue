@@ -1,110 +1,237 @@
 "use client";
 
 import { useState, useCallback } from "react";
+import { authTokenStore } from "@/api/client/apiClient";
 import {
   interviewService,
-  StartInterviewRequest,
-  InterviewTurnRequest,
-  EndInterviewRequest,
-} from "@/api/services/interviewService";
+  type EndInterviewRequest,
+  type EndInterviewResponse,
+  type GetAllInterviewsParams,
+  type GetAllInterviewsResponse,
+  type GetSingleInterviewResponse,
+  type InterviewRecord,
+  type InterviewsPagination,
+  type InterviewTurnRequest,
+  type InterviewTurnResponse,
+  type StartInterviewRequest,
+  type StartInterviewResponse,
+} from "../services/interviewService";
+import type { LoginError } from "./useAuthService";
 
-export type InterviewPhase =
-  | "idle"
-  | "starting"
-  | "speaking"
-  | "listening"
-  | "thinking"
-  | "submitting"
-  | "ended";
+function parseJsonIfString(value: unknown): unknown {
+  if (typeof value !== "string") return value;
+  const trimmed = value.trim();
+  if (!trimmed.startsWith("{") && !trimmed.startsWith("[")) return value;
+  try {
+    return JSON.parse(trimmed);
+  } catch {
+    return value;
+  }
+}
 
-export function useInterviewSession() {
-  const [sessionId, setSessionId] = useState<string | null>(null);
-  const [phase, setPhase] = useState<InterviewPhase>("idle");
-  const [error, setError] = useState<string | null>(null);
+function cleanMessage(raw: unknown, fallback: string): string {
+  if (typeof raw !== "string" || !raw.trim()) return fallback;
+  const parsed = parseJsonIfString(raw);
+  if (typeof parsed === "object" && parsed !== null && "message" in parsed) {
+    const inner = (parsed as { message?: unknown }).message;
+    if (typeof inner === "string" && inner.trim()) return inner;
+  }
+  if (typeof parsed === "string") return parsed;
+  return fallback;
+}
 
-  const startSession = useCallback(async (payload: StartInterviewRequest) => {
-    setError(null);
-    setPhase("starting");
-    try {
-      const data = await interviewService.start(payload);
-      setSessionId(data.sessionId);
-      setPhase("idle");
-      return data;
-    } catch (err) {
-      const message =
-        err instanceof Error
-          ? err.message
-          : "Failed to start interview session.";
-      setError(message);
-      setPhase("idle");
-      throw err;
+function normalizeInterviewError(
+  err: unknown,
+  fallbackMessage: string,
+): LoginError {
+  const unwrapped = parseJsonIfString(err);
+
+  if (typeof unwrapped === "object" && unwrapped !== null) {
+    const candidate = unwrapped as Partial<LoginError>;
+    return {
+      success: candidate.success ?? false,
+      message: cleanMessage(candidate.message, fallbackMessage),
+      errors: Array.isArray(candidate.errors) ? candidate.errors : undefined,
+    };
+  }
+
+  if (err instanceof Error) {
+    return {
+      success: false,
+      message: cleanMessage(err.message, fallbackMessage),
+    };
+  }
+
+  return {
+    success: false,
+    message: cleanMessage(unwrapped, fallbackMessage),
+  };
+}
+
+function detectUnauthorized(err: unknown, normalized: LoginError): boolean {
+  const text = `${
+    err instanceof Error ? err.message : ""
+  } ${normalized.message ?? ""}`.toLowerCase();
+
+  return (
+    text.includes("401") ||
+    text.includes("unauthorized") ||
+    text.includes("session expired") ||
+    text.includes("missing refreshtoken") ||
+    text.includes("access denied")
+  );
+}
+
+export function useInterviewService() {
+  const [interviews, setInterviews] = useState<InterviewRecord[]>([]);
+  const [pagination, setPagination] = useState<InterviewsPagination | null>(
+    null,
+  );
+  const [selectedInterview, setSelectedInterview] =
+    useState<InterviewRecord | null>(null);
+  const [session, setSession] = useState<StartInterviewResponse | null>(null);
+  const [lastTurn, setLastTurn] = useState<InterviewTurnResponse | null>(null);
+  const [endResult, setEndResult] = useState<EndInterviewResponse | null>(null);
+  const [loading, setLoading] = useState(false);
+  const [loadingOne, setLoadingOne] = useState(false);
+  const [error, setError] = useState<LoginError | null>(null);
+  const [unauthorized, setUnauthorized] = useState(false);
+
+  const handleFailure = useCallback((err: unknown, fallback: string) => {
+    const normalized = normalizeInterviewError(err, fallback);
+    const isUnauth = detectUnauthorized(err, normalized);
+    setError(normalized);
+    setUnauthorized(isUnauth);
+    if (isUnauth) {
+      authTokenStore.clearTokens();
     }
   }, []);
 
-  const sendTurn = useCallback(
-    async (activeSessionId: string, payload: InterviewTurnRequest) => {
+  const start = useCallback(
+    async (
+      body: StartInterviewRequest,
+    ): Promise<StartInterviewResponse | null> => {
+      setLoading(true);
       setError(null);
-      setPhase("thinking");
+      setUnauthorized(false);
       try {
-        const data = await interviewService.turn(activeSessionId, payload);
-        setPhase("idle");
-        return data;
-      } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : "Failed to process interview turn.";
-        setError(message);
-        setPhase("idle");
-        throw err;
+        const res = await interviewService.start(body);
+        setSession(res);
+        setLastTurn(null);
+        setEndResult(null);
+        return res;
+      } catch (err: unknown) {
+        handleFailure(err, "Failed to start interview");
+        return null;
+      } finally {
+        setLoading(false);
       }
     },
-    [],
+    [handleFailure],
   );
 
-  const endSession = useCallback(
-    async (payload: EndInterviewRequest, activeSessionId?: string | null) => {
-      const targetSessionId = activeSessionId ?? sessionId;
-      if (!targetSessionId) {
-        setPhase("ended");
-        return undefined;
-      }
-
+  const turn = useCallback(
+    async (
+      sessionId: string,
+      body: InterviewTurnRequest,
+    ): Promise<InterviewTurnResponse | null> => {
+      setLoading(true);
       setError(null);
-      setPhase("submitting");
+      setUnauthorized(false);
       try {
-        const data = await interviewService.end(payload, targetSessionId);
-        setPhase("ended");
-        return data.interviewId;
-      } catch (err) {
-        const message =
-          err instanceof Error
-            ? err.message
-            : "Failed to finalize interview session.";
-        setError(message);
-        setPhase("ended");
-        throw err;
+        const res = await interviewService.turn(sessionId, body);
+        setLastTurn(res);
+        return res;
+      } catch (err: unknown) {
+        handleFailure(err, "Failed to submit interview answer");
+        return null;
+      } finally {
+        setLoading(false);
       }
     },
-    [sessionId],
+    [handleFailure],
   );
 
-  const resetSessionState = useCallback(() => {
-    setSessionId(null);
-    setPhase("idle");
-    setError(null);
-  }, []);
+  const end = useCallback(
+    async (
+      body: EndInterviewRequest,
+      sessionId: string,
+    ): Promise<EndInterviewResponse | null> => {
+      setLoading(true);
+      setError(null);
+      setUnauthorized(false);
+      try {
+        const res = await interviewService.end(body, sessionId);
+        setEndResult(res);
+        return res;
+      } catch (err: unknown) {
+        handleFailure(err, "Failed to end interview");
+        return null;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [handleFailure],
+  );
+
+  const getAll = useCallback(
+    async (
+      params: GetAllInterviewsParams = { page: 1, limit: 5 },
+    ): Promise<GetAllInterviewsResponse | null> => {
+      setLoading(true);
+      setError(null);
+      setUnauthorized(false);
+      try {
+        const res = await interviewService.getAll(params);
+        setInterviews(Array.isArray(res?.interviews) ? res.interviews : []);
+        setPagination(res?.pagination ?? null);
+        return res;
+      } catch (err: unknown) {
+        handleFailure(err, "Failed to load interviews");
+        return null;
+      } finally {
+        setLoading(false);
+      }
+    },
+    [handleFailure],
+  );
+
+  const getOne = useCallback(
+    async (
+      sessionId: number | string,
+    ): Promise<GetSingleInterviewResponse | null> => {
+      setLoadingOne(true);
+      setError(null);
+      setUnauthorized(false);
+      try {
+        const res = await interviewService.getOne(sessionId);
+        setSelectedInterview(res?.interview ?? null);
+        return res;
+      } catch (err: unknown) {
+        handleFailure(err, "Failed to load interview session");
+        return null;
+      } finally {
+        setLoadingOne(false);
+      }
+    },
+    [handleFailure],
+  );
 
   return {
-    sessionId,
-    setSessionId,
-    phase,
-    setPhase,
+    start,
+    turn,
+    end,
+    getAll,
+    getOne,
+    session,
+    lastTurn,
+    endResult,
+    interviews,
+    pagination,
+    selectedInterview,
+    loading,
+    loadingOne,
     error,
-    setError,
-    startSession,
-    sendTurn,
-    endSession,
-    resetSessionState,
+    unauthorized,
   };
 }

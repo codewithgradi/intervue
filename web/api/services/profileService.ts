@@ -1,5 +1,14 @@
 import { apiClient } from "../client/apiClient";
 
+export interface ProfileUser {
+  id: number;
+  email: string;
+  name: string;
+  role: string;
+  subscription: string;
+  createdAt: string;
+}
+
 export interface ProfileRecord {
   id: number;
   userId: number;
@@ -29,7 +38,8 @@ export interface CreateProfileInput {
 export type UpdateProfileInput = CreateProfileInput;
 
 export interface ProfileResponseData {
-  userId: number;
+  userId?: number;
+  user?: ProfileUser | null;
   profile: ProfileRecord | null;
 }
 
@@ -43,13 +53,13 @@ export const authService = {
   async me(): Promise<GetProfileResponse> {
     return apiClient.get("/api/profile/me");
   },
-  async onBoard(body:CreateProfileInput): Promise<GetProfileResponse> {
+  async onBoard(body: CreateProfileInput): Promise<GetProfileResponse> {
     return apiClient.post("/api/profile", body);
   },
   async patch(body: UpdateProfileInput): Promise<GetProfileResponse> {
-    return apiClient.put("/api/profile", body);
+    return apiClient.patch("/api/profile", body);
   },
   async put(body: UpdateProfileInput): Promise<GetProfileResponse> {
-    return apiClient.patch("/api/profile", body);
+    return apiClient.put("/api/profile", body);
   },
 };

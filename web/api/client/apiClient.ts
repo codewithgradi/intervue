@@ -24,6 +24,13 @@ const TOKEN_COOKIE_NAMES = [
 ];
 const REFRESH_COOKIE_NAMES = ["refreshToken", "refresh_token"];
 
+const COOKIE_OPTIONS: Cookies.CookieAttributes = {
+  path: "/",
+  sameSite: "lax",
+  secure:
+    typeof window !== "undefined" && window.location.protocol === "https:",
+};
+
 let memoryAccessToken: string | null = null;
 let memoryRefreshToken: string | null = null;
 
@@ -49,6 +56,25 @@ function safeSetStorage(key: string, value: string | null): void {
   }
 }
 
+function syncCookies(
+  accessToken: string | null,
+  refreshToken?: string | null,
+): void {
+  if (typeof window === "undefined") return;
+
+  if (accessToken) {
+    Cookies.set("jwt", accessToken, { ...COOKIE_OPTIONS, expires: 1 });
+    Cookies.set("accessToken", accessToken, { ...COOKIE_OPTIONS, expires: 1 });
+  }
+
+  if (refreshToken) {
+    Cookies.set("refreshToken", refreshToken, {
+      ...COOKIE_OPTIONS,
+      expires: 7,
+    });
+  }
+}
+
 export const authTokenStore = {
   setTokens(accessToken: string | null, refreshToken?: string | null): void {
     memoryAccessToken = accessToken;
@@ -58,6 +84,11 @@ export const authTokenStore = {
       memoryRefreshToken = refreshToken;
       safeSetStorage(REFRESH_TOKEN_KEY, refreshToken);
     }
+
+    syncCookies(
+      accessToken,
+      refreshToken !== undefined ? refreshToken : memoryRefreshToken,
+    );
   },
 
   getAccessToken(): string | null {
@@ -131,6 +162,7 @@ function isAuthEndpoint(endpoint: string): boolean {
 function buildHeaders(
   customHeaders?: HeadersInit,
   includeAuth = true,
+  forceFreshToken = false,
 ): Record<string, string> {
   const headers: Record<string, string> = {
     "Content-Type": "application/json",
@@ -144,8 +176,10 @@ function buildHeaders(
 
   if (includeAuth) {
     const token = authTokenStore.getAccessToken();
-    if (token && !headers.Authorization) {
+    if (token && (forceFreshToken || !headers.Authorization)) {
       headers.Authorization = `Bearer ${token}`;
+    } else if (!token && forceFreshToken) {
+      delete headers.Authorization;
     }
   }
 
@@ -182,41 +216,51 @@ function extractErrorMessage(data: unknown, fallback: string): string {
   return fallback;
 }
 
-let isRefreshing = false;
-let refreshSubscribers: Array<{
-  resolve: (token: string) => void;
-  reject: (err: Error) => void;
-}> = [];
+function extractRefreshedTokens(payload: unknown): {
+  accessToken: string | null;
+  refreshToken?: string;
+} {
+  const queue: unknown[] = [payload];
+  let accessToken: string | null = null;
+  let refreshToken: string | undefined;
 
-function addRefreshSubscriber(
-  resolve: (token: string) => void,
-  reject: (err: Error) => void,
-): void {
-  refreshSubscribers.push({ resolve, reject });
+  while (queue.length > 0) {
+    const item = queue.shift();
+    if (!item || typeof item !== "object") continue;
+    const record = item as Record<string, unknown>;
+
+    if (!accessToken) {
+      if (typeof record.accessToken === "string" && record.accessToken) {
+        accessToken = record.accessToken;
+      } else if (typeof record.token === "string" && record.token) {
+        accessToken = record.token;
+      }
+    }
+
+    if (!refreshToken) {
+      if (typeof record.refreshToken === "string" && record.refreshToken) {
+        refreshToken = record.refreshToken;
+      } else if (
+        typeof record.refresh_token === "string" &&
+        record.refresh_token
+      ) {
+        refreshToken = record.refresh_token;
+      }
+    }
+
+    for (const key of ["data", "tokens", "user", "session"]) {
+      if (record[key] && typeof record[key] === "object") {
+        queue.push(record[key]);
+      }
+    }
+  }
+
+  return { accessToken, refreshToken };
 }
 
-function resolveRefreshSubscribers(token: string): void {
-  const queue = [...refreshSubscribers];
-  refreshSubscribers = [];
-  for (const item of queue) {
-    item.resolve(token);
-  }
-}
+let activeRefreshPromise: Promise<string> | null = null;
 
-function rejectRefreshSubscribers(err: Error): void {
-  const queue = [...refreshSubscribers];
-  refreshSubscribers = [];
-  for (const item of queue) {
-    item.reject(err);
-  }
-}
-
-async function refreshAccessToken(): Promise<string> {
-  const refreshToken = authTokenStore.getRefreshToken();
-  if (!refreshToken) {
-    throw new Error("Missing refreshToken in authTokenStore");
-  }
-
+async function refreshAccessToken(refreshToken: string): Promise<string> {
   const refreshUrl = buildUrl("/api/auth/refresh");
 
   const refreshResponse = await fetch(refreshUrl, {
@@ -239,31 +283,24 @@ async function refreshAccessToken(): Promise<string> {
     );
   }
 
-  const nestedData =
-    refreshData?.data && typeof refreshData.data === "object"
-      ? (refreshData.data as Record<string, unknown>)
-      : undefined;
-
-  const newAccessToken =
-    (typeof refreshData?.accessToken === "string" && refreshData.accessToken) ||
-    (typeof refreshData?.token === "string" && refreshData.token) ||
-    (typeof nestedData?.accessToken === "string" && nestedData.accessToken) ||
-    (typeof nestedData?.token === "string" && nestedData.token) ||
-    null;
-
-  const newRefreshToken =
-    (typeof refreshData?.refreshToken === "string" &&
-      refreshData.refreshToken) ||
-    (typeof nestedData?.refreshToken === "string" && nestedData.refreshToken) ||
-    undefined;
+  const { accessToken: newAccessToken, refreshToken: newRefreshToken } =
+    extractRefreshedTokens(refreshData);
 
   if (!newAccessToken) {
     throw new Error("Refresh response did not include an access token");
   }
 
-  // Always persist rotated refreshToken when returned by backend
   authTokenStore.setTokens(newAccessToken, newRefreshToken ?? refreshToken);
   return newAccessToken;
+}
+
+async function runSingleRefresh(refreshToken: string): Promise<string> {
+  if (!activeRefreshPromise) {
+    activeRefreshPromise = refreshAccessToken(refreshToken).finally(() => {
+      activeRefreshPromise = null;
+    });
+  }
+  return activeRefreshPromise;
 }
 
 async function executeRequest<T>(
@@ -276,6 +313,7 @@ async function executeRequest<T>(
   const headers = buildHeaders(
     init.headers,
     !endpoint.includes("/auth/refresh"),
+    hasRetried,
   );
 
   let response: Response;
@@ -298,31 +336,23 @@ async function executeRequest<T>(
       throw new Error("Unauthorized request on server");
     }
 
-    if (!isRefreshing) {
-      isRefreshing = true;
+    const currentAccessToken = authTokenStore.getAccessToken();
+    const currentRefreshToken = authTokenStore.getRefreshToken();
+
+    if (currentAccessToken && currentRefreshToken) {
       try {
-        const freshToken = await refreshAccessToken();
-        isRefreshing = false;
-        resolveRefreshSubscribers(freshToken);
+        await runSingleRefresh(currentRefreshToken);
+        return executeRequest<T>(endpoint, init, true);
       } catch (err) {
-        isRefreshing = false;
-        const refreshErr =
-          err instanceof Error
-            ? new Error(
-                `Session expired (${err.message}). Please log in again.`,
-              )
-            : new Error("Session expired. Please log in again.");
         authTokenStore.clearTokens();
-        rejectRefreshSubscribers(refreshErr);
-        throw refreshErr;
+        throw err instanceof Error
+          ? new Error(`Session expired (${err.message}). Please log in again.`)
+          : new Error("Session expired. Please log in again.");
       }
-    } else {
-      await new Promise<string>((resolve, reject) => {
-        addRefreshSubscriber(resolve, reject);
-      });
     }
 
-    return executeRequest<T>(endpoint, init, true);
+    authTokenStore.clearTokens();
+    throw new Error("Unauthorized: missing access or refresh token.");
   }
 
   const parsed = await parseBody<T>(response);

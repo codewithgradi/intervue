@@ -8,6 +8,11 @@ import {
   type InterviewTurn,
 } from "../interview/interview.session.strore";
 import type { StartInterviewServiceInput } from "./interview.schema.js";
+import { NotFound, Unauthorized } from "../../shared/errors/custom-errors";
+export interface GetUserInterviewsOptions {
+  page?: number;
+  limit?: number;
+}
 
 interface NextQuestionContext {
   role: string;
@@ -277,6 +282,67 @@ export class InterviewService {
     }
 
     return question;
+  }
+
+
+
+async getAllUserInterviews(
+  userId: number,
+  options: GetUserInterviewsOptions = {},
+) {
+  const user = await db.orm.public.User.whereUnique({ id: userId }).first();
+  if (!user) throw new Unauthorized("user was not found");
+
+  const page =
+    typeof options.page === "number" && Number.isFinite(options.page)
+      ? Math.max(1, Math.trunc(options.page))
+      : 1;
+
+  const limit =
+    typeof options.limit === "number" && Number.isFinite(options.limit)
+      ? Math.max(1, Math.min(50, Math.trunc(options.limit)))
+      : 5;
+
+  const skip = (page - 1) * limit;
+
+  const allInterviews = await db.orm.public.Interview.all();
+
+  const userInterviews = allInterviews
+    .filter((item) => Number(item.userId) === userId)
+    .sort((a, b) => {
+      const aTime = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+      const bTime = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+      if (bTime !== aTime) return bTime - aTime;
+      return Number(b.id ?? 0) - Number(a.id ?? 0);
+    });
+
+  const total = userInterviews.length;
+  const interviews = userInterviews.slice(skip, skip + limit);
+  const totalPages = Math.max(1, Math.ceil(total / limit));
+
+  return {
+    interviews,
+    pagination: {
+      page,
+      limit,
+      total,
+      totalPages,
+      hasNextPage: page < totalPages,
+      hasPreviousPage: page > 1,
+    },
+  };
+}
+
+  async getSingleInterview(userId: number, sessionId: number) {
+    const user = await db.orm.public.User.whereUnique({ id: userId }).first();
+    if (!user) throw new Unauthorized("user was not found");
+
+    const interview = await db.orm.public.Interview.whereUnique({
+      id: sessionId,
+    }).first();
+    if (!interview) throw new NotFound("interview was not found");
+
+    return { interview };
   }
 }
 

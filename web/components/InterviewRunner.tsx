@@ -3,10 +3,10 @@
 import { useState, useEffect, useRef, useCallback } from "react";
 import { useRouter } from "next/navigation";
 import { useVoiceInterview } from "@/hooks/useVoiceInterview";
-import { useInterviewSession } from "@/api/hooks/useInterviewSession";
+import { useInterviewService } from "@/api/hooks/useInterviewSession";
 import { InterviewVoiceStage } from "@/components/InterviewVoiceStage";
 import { AudioCheckModal } from "@/components/AudioCheckModal";
-import {
+import type {
   CompletedInterviewTurn,
   InterviewRoleLevel,
 } from "@/api/services/interviewService";
@@ -55,6 +55,7 @@ export function InterviewRunner({
 
   const [audioPassed, setAudioPassed] = useState(false);
   const [started, setStarted] = useState(false);
+  const [activeSessionId, setActiveSessionId] = useState<string | null>(null);
   const [targetRole, setTargetRole] = useState(defaultRole);
   const [roleLevel, setRoleLevel] =
     useState<InterviewRoleLevel>(defaultRoleLevel);
@@ -86,15 +87,16 @@ export function InterviewRunner({
   const isSessionLocked = completed || terminated;
 
   const {
-    sessionId,
-    phase,
-    error: sessionError,
-    setError: setSessionError,
-    startSession,
-    sendTurn,
-    endSession,
-    resetSessionState,
-  } = useInterviewSession();
+    start,
+    turn,
+    end,
+    session,
+    loading: serviceLoading,
+    error: serviceError,
+  } = useInterviewService();
+
+  const sessionId = activeSessionId ?? session?.sessionId ?? null;
+  const sessionError = serviceError?.message ?? null;
 
   const {
     isSpeaking,
@@ -114,7 +116,7 @@ export function InterviewRunner({
   const buildEndPayload = useCallback(
     (
       reason: "completed" | "terminated_fullscreen_exit" | "stopped",
-      turnsSnapshot: CompletedTurnPayload[] = recordedTurns,
+      turnsSnapshot: CompletedTurnPayload[],
     ) => {
       const completedAt = new Date().toISOString();
       return {
@@ -128,33 +130,43 @@ export function InterviewRunner({
         reason,
       };
     },
-    [targetRole, defaultRole, roleLevel, totalQuestions, recordedTurns],
+    [targetRole, defaultRole, roleLevel, totalQuestions],
   );
+
+  const turnsRef = useRef<CompletedTurnPayload[]>([]);
+  turnsRef.current = recordedTurns;
+
+  const sessionIdRef = useRef<string | null>(null);
+  sessionIdRef.current = sessionId;
 
   const enterFullscreen = useCallback(async () => {
     try {
-      if (!document.fullscreenElement && containerRef.current) {
+      if (
+        typeof document !== "undefined" &&
+        !document.fullscreenElement &&
+        containerRef.current?.requestFullscreen
+      ) {
         isIntentionalExitRef.current = false;
         await containerRef.current.requestFullscreen();
         setFsWarningOpen(false);
       }
     } catch {
-      // Fixed viewport container remains active if browser blocks automatic fullscreen
+      // Browser may block fullscreen if not directly inside a user gesture
     }
   }, []);
 
   const exitFullscreenSafely = useCallback(async () => {
     isIntentionalExitRef.current = true;
     try {
-      if (document.fullscreenElement) {
+      if (typeof document !== "undefined" && document.fullscreenElement) {
         await document.exitFullscreen();
       }
     } catch {
-      // Ignore exit errors
+      // Ignore fullscreen exit errors
     } finally {
       setTimeout(() => {
         isIntentionalExitRef.current = false;
-      }, 150);
+      }, 200);
     }
   }, []);
 
@@ -188,11 +200,13 @@ export function InterviewRunner({
           setTerminated(true);
           setStarted(false);
           setFsWarningOpen(false);
-          if (sessionId) {
-            void endSession(
-              buildEndPayload("terminated_fullscreen_exit"),
-              sessionId,
-            ).catch(() => {});
+
+          const activeSid = sessionIdRef.current;
+          if (activeSid) {
+            void end(
+              buildEndPayload("terminated_fullscreen_exit", turnsRef.current),
+              activeSid,
+            );
           }
         } else if (!hasEndedRef.current && audioPassed) {
           setFsWarningOpen(true);
@@ -212,14 +226,13 @@ export function InterviewRunner({
     audioPassed,
     stopListening,
     cancelSpeech,
-    endSession,
-    sessionId,
+    end,
     buildEndPayload,
   ]);
 
   const finalizeCompletedSession = useCallback(
     async (
-      activeSessionId: string | null,
+      currentSid: string | null,
       turnsSnapshot: CompletedTurnPayload[],
       backendInterviewId?: number | string,
     ) => {
@@ -240,10 +253,9 @@ export function InterviewRunner({
         const endBody = buildEndPayload("completed", turnsSnapshot);
         const customId = await onCompleteSession?.({
           ...endBody,
-          sessionId: activeSessionId,
+          sessionId: currentSid,
         });
-        const resolvedId =
-          customId ?? backendInterviewId ?? activeSessionId ?? 1;
+        const resolvedId = customId ?? backendInterviewId ?? currentSid ?? 1;
 
         setCompletedInterviewId(resolvedId);
         await exitFullscreenSafely();
@@ -270,11 +282,18 @@ export function InterviewRunner({
       setLoadingQuestion(true);
 
       try {
-        const data = await startSession({
+        const data = await start({
           role,
           roleLevel: level,
           maxQuestions: count,
         });
+
+        if (!data) {
+          throw new Error(
+            serviceError?.message ||
+              "Could not retrieve the initial question from the server.",
+          );
+        }
 
         const nextQuestion = data.questionText?.trim();
         if (!nextQuestion) {
@@ -282,6 +301,7 @@ export function InterviewRunner({
         }
 
         const askedIso = new Date().toISOString();
+        setActiveSessionId(data.sessionId ?? null);
         setTotalQuestions(data.maxQuestions || count);
         setCurrentIndex(0);
         setCurrentQuestionText(nextQuestion);
@@ -304,7 +324,7 @@ export function InterviewRunner({
         });
       }
     },
-    [startSession, speakQuestion],
+    [start, serviceError?.message, speakQuestion],
   );
 
   const fetchNextTurnFromBackend = useCallback(
@@ -314,9 +334,16 @@ export function InterviewRunner({
       setLoadingQuestion(true);
 
       try {
-        const turnRes = await sendTurn(action.sessionId, {
+        const turnRes = await turn(action.sessionId, {
           transcript: action.answer,
         });
+
+        if (!turnRes) {
+          throw new Error(
+            serviceError?.message ||
+              "Could not retrieve the next question from the server.",
+          );
+        }
 
         setRecordedTurns(action.nextTurns);
         setLoadingQuestion(false);
@@ -358,7 +385,13 @@ export function InterviewRunner({
         setFailedAction(action);
       }
     },
-    [sendTurn, finalizeCompletedSession, currentIndex, speakQuestion],
+    [
+      turn,
+      serviceError?.message,
+      finalizeCompletedSession,
+      currentIndex,
+      speakQuestion,
+    ],
   );
 
   const handleRetryQuestion = async () => {
@@ -375,8 +408,8 @@ export function InterviewRunner({
   };
 
   const handleAudioCheckProceed = async () => {
-    await enterFullscreen();
     setAudioPassed(true);
+    await enterFullscreen();
   };
 
   const handleStart = async (e: React.FormEvent) => {
@@ -386,7 +419,7 @@ export function InterviewRunner({
 
     await enterFullscreen();
     hasEndedRef.current = false;
-    setSessionError(null);
+    setActiveSessionId(null);
     setTerminated(false);
     setCompleted(false);
     setCompletedInterviewId(null);
@@ -408,9 +441,9 @@ export function InterviewRunner({
     stopListening();
     cancelSpeech();
     resetTranscript();
-    resetSessionState();
     hasEndedRef.current = false;
     sessionStartedAtRef.current = "";
+    setActiveSessionId(null);
     setRecordedTurns([]);
     setCurrentIndex(0);
     setTotalQuestions(maxQuestions);
@@ -437,7 +470,7 @@ export function InterviewRunner({
       submitting ||
       loadingQuestion ||
       isSessionLocked ||
-      phase === "thinking"
+      serviceLoading
     ) {
       return;
     }
@@ -483,13 +516,13 @@ export function InterviewRunner({
     try {
       if (!hasEndedRef.current && sessionId) {
         hasEndedRef.current = true;
-        await endSession(
-          buildEndPayload("terminated_fullscreen_exit"),
+        await end(
+          buildEndPayload("terminated_fullscreen_exit", turnsRef.current),
           sessionId,
         );
       }
     } catch {
-      // Proceed with leaving even if the end-session request fails
+      // Proceed even if end request fails
     } finally {
       setSubmitting(false);
       await exitFullscreenSafely();
@@ -631,7 +664,7 @@ export function InterviewRunner({
 
       {completed ? (
         <div className="w-full max-w-[440px] rounded-2xl border border-slate-200 bg-white p-6 shadow-sm">
-          <p className="text-xs font-semibold uppercase tracking-wider text-purple-600">
+          <p className="text-xs font-semibold tracking-wider text-purple-600 uppercase">
             Session complete
           </p>
           <h2 className="mt-1 text-xl font-bold text-slate-900">
@@ -671,17 +704,15 @@ export function InterviewRunner({
           <div className="flex items-center justify-end gap-2 border-t border-zinc-200 bg-zinc-50/60 px-5 py-3">
             <button
               type="button"
-              disabled={submitting || phase === "submitting"}
+              disabled={submitting || serviceLoading}
               onClick={handleLeaveSession}
               className="cursor-pointer rounded-md border border-zinc-200 bg-white px-3.5 py-1.5 text-xs font-medium text-zinc-700 hover:bg-zinc-50 disabled:opacity-40"
             >
-              {submitting || phase === "submitting"
-                ? "Ending..."
-                : "Leave Session"}
+              {submitting || serviceLoading ? "Ending..." : "Leave Session"}
             </button>
             <button
               type="button"
-              disabled={submitting || phase === "submitting"}
+              disabled={submitting || serviceLoading}
               onClick={handleStartNewInterview}
               className="cursor-pointer rounded-md bg-violet-700 px-3.5 py-1.5 text-xs font-medium text-white hover:bg-violet-800 disabled:opacity-40"
             >
@@ -768,10 +799,10 @@ export function InterviewRunner({
 
             <button
               type="submit"
-              disabled={!audioPassed || phase === "starting" || loadingQuestion}
+              disabled={!audioPassed || serviceLoading || loadingQuestion}
               className="w-full cursor-pointer rounded-xl bg-purple-600 px-5 py-3 text-sm font-semibold text-white transition hover:bg-purple-700 disabled:cursor-not-allowed disabled:opacity-50"
             >
-              {phase === "starting" || loadingQuestion
+              {serviceLoading || loadingQuestion
                 ? "Starting session..."
                 : "Start voice interview"}
             </button>
@@ -786,12 +817,12 @@ export function InterviewRunner({
             questionText={currentQuestionText}
             isSpeaking={isSpeaking}
             isListening={isListening}
-            isThinking={phase === "thinking" || loadingQuestion}
+            isThinking={serviceLoading || loadingQuestion}
             transcript={transcript}
             interimTranscript={interimTranscript}
             voiceSupported={voiceSupported}
             micError={micError || sessionError}
-            submitting={submitting || phase === "submitting"}
+            submitting={submitting || serviceLoading}
             onChangeTranscript={setTranscript}
             onReplayQuestion={() => speakQuestion(currentQuestionText, true)}
             onToggleMic={() =>

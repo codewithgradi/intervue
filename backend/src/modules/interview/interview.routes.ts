@@ -31,4 +31,10 @@ router.post(
     interviewController.end(req, res, next),
 );
 
+router.get("/", (req:Request, res:Response, next:NextFunction) => interviewController.getAll(req, res, next));
+
+router.get("/:sessionId", (req: Request, res: Response, next: NextFunction) =>
+  interviewController.getOne(req, res, next),
+);
+
 export default router;
