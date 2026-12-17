@@ -13,7 +13,7 @@ import interviewRoutes from "./modules/interview/interview.routes";
 import feedbackRoutes from "./modules/feeback/feedback.routes";
 import profileRoutes from "./modules/profile/profile.routes";
 import analyticsRoutes from "./modules/analytics/analytics.routes";
-
+import tourRoutes from "./modules/onboarding/onboarding.routes";
 const app = express();
 const PORT = Number(process.env.PORT) || 9000;
 
@@ -31,6 +31,7 @@ app.use("/api/interview", interviewRoutes);
 app.use("/api/feedback", feedbackRoutes);
 app.use("/api/profile", profileRoutes);
 app.use("/api/analytics", analyticsRoutes);
+app.use("/api/onboarding", tourRoutes);
 
 app.use((req: Request, res: Response, next: NextFunction) => {
   next(new NotFound(`Route ${req.method} ${req.originalUrl} was not found`));

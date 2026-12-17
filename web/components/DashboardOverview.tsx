@@ -105,6 +105,10 @@ export function DashboardOverview({
     router.push("/profile");
   };
 
+  const handleRestartTour = () => {
+    window.dispatchEvent(new Event("intervue:replay-tour"));
+  };
+
   return (
     <div className="space-y-8">
       {/* Welcoming Header */}
@@ -124,14 +128,32 @@ export function DashboardOverview({
           </div>
 
           <div className="flex flex-wrap items-center gap-3">
-            {/* <Link
-              href="/profile"
-              className="inline-flex items-center justify-center rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-semibold text-slate-700 transition hover:border-slate-300 hover:bg-slate-50"
+            <button
+              type="button"
+              onClick={handleRestartTour}
+              className="inline-flex items-center gap-1.5 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-sm font-medium text-slate-700 shadow-2xs transition hover:border-purple-200 hover:bg-purple-50/50 hover:text-purple-700"
             >
-              Profile
-            </Link> */}
+              <svg
+                aria-hidden="true"
+                viewBox="0 0 24 24"
+                fill="none"
+                stroke="currentColor"
+                strokeWidth={1.8}
+                className="h-4 w-4 text-slate-500"
+              >
+                <circle cx="12" cy="12" r="9" />
+                <path
+                  strokeLinecap="round"
+                  strokeLinejoin="round"
+                  d="M9.75 9.25a2.25 2.25 0 1 1 3.5 1.87c-.72.46-1.25.92-1.25 1.88m0 3h.01"
+                />
+              </svg>
+              <span>Guide tour</span>
+            </button>
+
             <Link
               href="/interview"
+              data-tour="start-interview"
               className="inline-flex items-center justify-center rounded-xl bg-purple-600 px-5 py-2.5 text-sm font-semibold text-white shadow-xs transition hover:bg-purple-700"
             >
               Start new interview
@@ -141,7 +163,7 @@ export function DashboardOverview({
       </div>
 
       {/* Key Metrics */}
-      <div className="grid gap-4 sm:grid-cols-3">
+      <div data-tour="dashboard-stats" className="grid gap-4 sm:grid-cols-3">
         <div className="rounded-2xl border border-slate-200 bg-white p-5 shadow-2xs">
           <p className="text-xs font-medium text-slate-500">
             Sessions completed
@@ -182,7 +204,7 @@ export function DashboardOverview({
       </div>
 
       {/* 5 Most Recent Sessions */}
-      <section className="space-y-3">
+      <section data-tour="recent-sessions" className="space-y-3">
         <div className="flex items-center justify-between">
           <div>
             <h2 className="text-base font-semibold text-slate-900">

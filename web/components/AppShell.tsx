@@ -6,8 +6,8 @@ import { usePathname } from "next/navigation";
 
 const NAV_ITEMS = [
   { href: "/dashboard", label: "Dashboard" },
-  { href: "/analytics", label: "Analytics" },
-  { href: "/profile", label: "Profile" },
+  { href: "/analytics", label: "Analytics", tour: "nav-analytics" },
+  { href: "/profile", label: "Profile", tour: "nav-profile" },
 ];
 
 function NavLinks() {
@@ -26,6 +26,7 @@ function NavLinks() {
           <Link
             key={item.href}
             href={item.href}
+            data-tour={item.tour}
             aria-current={active ? "page" : undefined}
             className={`relative flex h-full items-center text-xs font-medium transition-colors sm:text-sm ${
               active
@@ -57,6 +58,7 @@ function NavLinksFallback() {
         <Link
           key={item.href}
           href={item.href}
+          data-tour={item.tour}
           className="flex h-full items-center text-xs font-medium text-slate-600 transition-colors hover:text-slate-900 sm:text-sm"
         >
           {item.label}

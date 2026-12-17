@@ -1,5 +1,6 @@
 import { AppShell } from "@/components/AppShell";
 import { DashboardOverview } from "@/components/DashboardOverview";
+import { FirstTimeTour } from "@/components/FirstTimeTour";
 import type { ProfileRecord } from "@/types/interview";
 
 const emptyProfile = {
@@ -15,6 +16,7 @@ const emptyProfile = {
 export default function DashboardPage() {
   return (
     <AppShell>
+      <FirstTimeTour />
       <DashboardOverview profile={emptyProfile} interviews={[]} />
     </AppShell>
   );

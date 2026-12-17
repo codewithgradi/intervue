@@ -13,6 +13,8 @@ namespace public {
     refreshTokens  RefreshToken[]
     interviews     Interview[]
     profile        Profile?
+    hasCompletedTour    Boolean   @default(false)
+    tourCompletedAt     DateTime?
 
     @@map("user")
   }
