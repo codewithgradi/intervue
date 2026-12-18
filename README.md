@@ -1,6 +1,9 @@
 
 
-https://github.com/user-attachments/assets/9954c551-c6cf-4875-a5ec-b550d84b65a7
+
+
+https://github.com/user-attachments/assets/0aa7ad1d-d314-42da-bff2-ee4e9991465b
+
 
 # intervue 🎙️🤖
 
