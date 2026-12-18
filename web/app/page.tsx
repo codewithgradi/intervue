@@ -21,11 +21,10 @@ export default function HomePage() {
 
         <div className="space-y-3">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
-            Build faster, launch smarter and scale effortlessly.
+            Welcome to Intervue
           </h1>
           <p className="text-sm leading-relaxed text-slate-500">
-            Set up your workspace in minutes and streamline your workflow from
-            day one.
+            Click to get started and practice your fist intervue
           </p>
         </div>
 
