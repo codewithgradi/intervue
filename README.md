@@ -1,3 +1,10 @@
+
+
+
+
+https://github.com/user-attachments/assets/0aa7ad1d-d314-42da-bff2-ee4e9991465b
+
+
 # intervue 🎙️🤖
 
 > **MVP Platform**: Simulated, interactive AI mock interviews for tech professionals with real-time audio-to-text streaming, zero audio blob storage, and automated STAR-method feedback.
