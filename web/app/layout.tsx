@@ -5,7 +5,7 @@ import "./globals.css";
 const geistSans = Geist({
   variable: "--font-geist-sans",
   subsets: ["latin"],
-  display: "swap", // Ensures text remains visible during font load (improves Core Web Vitals)
+  display: "swap",
 });
 
 const geistMono = Geist_Mono({
@@ -14,11 +14,13 @@ const geistMono = Geist_Mono({
   display: "swap",
 });
 
-// Centralized configuration so you can easily update details in one place
-const SITE_URL = "https://yourdomain.com";
+const SITE_URL = (
+  process.env.NEXT_PUBLIC_SITE_URL!
+).replace(/\/+$/, "");
 const SITE_NAME = "Intervue";
 const SITE_DESCRIPTION =
   "Ace your next job interview with Intervue. Practice realistic mock interviews, get instant AI feedback, and sharpen your technical and behavioral answers.";
+const OG_IMAGE_PATH = "/og-image.png";
 
 export const viewport: Viewport = {
   themeColor: [
@@ -33,7 +35,7 @@ export const metadata: Metadata = {
   metadataBase: new URL(SITE_URL),
   title: {
     default: `${SITE_NAME} — AI Mock Interviews & Career Prep`,
-    template: `%s | ${SITE_NAME}`, // Child pages automatically get "| Intervue" appended
+    template: `%s | ${SITE_NAME}`,
   },
   description: SITE_DESCRIPTION,
   applicationName: SITE_NAME,
@@ -62,13 +64,13 @@ export const metadata: Metadata = {
   openGraph: {
     type: "website",
     locale: "en_US",
-    url: SITE_URL,
+    url: "/",
     siteName: SITE_NAME,
     title: `${SITE_NAME} — AI Mock Interviews & Career Prep`,
     description: SITE_DESCRIPTION,
     images: [
       {
-        url: "/og-image.png", // Create a 1200x630 image in /public/og-image.png
+        url: OG_IMAGE_PATH,
         width: 1200,
         height: 630,
         alt: "Intervue — Practice mock interviews and get instant feedback",
@@ -79,8 +81,7 @@ export const metadata: Metadata = {
     card: "summary_large_image",
     title: `${SITE_NAME} — AI Mock Interviews & Career Prep`,
     description: SITE_DESCRIPTION,
-    creator: "@yourhandle", // Replace with your X/Twitter handle
-    images: ["/og-image.png"],
+    images: [OG_IMAGE_PATH],
   },
   robots: {
     index: true,
@@ -100,16 +101,9 @@ export const metadata: Metadata = {
     ],
     apple: [{ url: "/apple-touch-icon.png", sizes: "180x180" }],
   },
-  // Add your verification codes from Google Search Console / Bing Webmaster Tools
-  verification: {
-    google: "YOUR_GOOGLE_SEARCH_CONSOLE_CODE",
-    // yandex: "YOUR_YANDEX_CODE",
-    // other: { "msvalidate.01": "YOUR_BING_CODE" },
-  },
   category: "education",
 };
 
-// JSON-LD Structured Data for Google Rich Results
 const jsonLd = {
   "@context": "https://schema.org",
   "@type": "SoftwareApplication",
@@ -135,7 +129,7 @@ export default function RootLayout({
       lang="en"
       className={`${geistSans.variable} ${geistMono.variable} h-full antialiased`}
     >
-      <body className="min-h-full flex flex-col">
+      <body className="flex min-h-full flex-col">
         <script
           type="application/ld+json"
           dangerouslySetInnerHTML={{ __html: JSON.stringify(jsonLd) }}
