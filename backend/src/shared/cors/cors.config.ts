@@ -1,12 +1,16 @@
 import cors from "cors";
 import type { RequestHandler } from "express";
 
+const FRONTEND_URL=process.env.FRONTEND_URL;
+
 export function createCorsMiddleware(
   extraOrigins: string[] = [],
 ): RequestHandler {
   const allowedOrigins = [
     "http://localhost:5173",
     "http://localhost:3000",
+    FRONTEND_URL,
+    
     ...(process.env.CLIENT_URL ? [process.env.CLIENT_URL] : []),
     ...extraOrigins,
   ];
