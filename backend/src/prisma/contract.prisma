@@ -15,6 +15,10 @@ namespace public {
     profile        Profile?
     hasCompletedTour    Boolean   @default(false)
     tourCompletedAt     DateTime?
+    emailVerified        Boolean   @default(false)
+    verifyTokenHash      String?
+    verifyTokenExpiresAt DateTime?
+    verifyLastSentAt     DateTime?
 
     @@map("user")
   }

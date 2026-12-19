@@ -449,15 +449,18 @@ export default function IntervueLanding() {
                   </div>
 
                   <div className="my-4 flex h-12 items-center justify-between gap-[3px]">
-                    {Array.from({ length: 39 }).map((_, i) => (
-                      <span
-                        key={i}
-                        className="w-[3px] rounded-full bg-[#8f83f1]"
-                        style={{
-                          height: `${12 + Math.abs(Math.sin(i * 1.7)) * 35}px`,
-                        }}
-                      />
-                    ))}
+                    {Array.from({ length: 39 }).map((_, i) => {
+                      const height = Number(
+                        (12 + Math.abs(Math.sin(i * 1.7)) * 35).toFixed(2),
+                      );
+                      return (
+                        <span
+                          key={i}
+                          className="w-[3px] rounded-full bg-[#8f83f1]"
+                          style={{ height: `${height}px` }}
+                        />
+                      );
+                    })}
                   </div>
 
                   <div className="flex justify-between text-[9px] text-[#88889f]">

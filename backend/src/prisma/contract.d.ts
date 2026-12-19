@@ -18,7 +18,7 @@ import type {
 } from '@prisma/orm-postgres/contract-types';
 
 export type StorageHash =
-  StorageHashBase<'68cce31bab424e31615bc81c6769534bf5f2b32c4d82e8c424ff7acfed2aab17'>;
+  StorageHashBase<'9280fd1db6d6f82324ee9f542f0c956463b3836cea3f4dfac2fb728c2f414bdc'>;
 export type ExecutionHash =
   ExecutionHashBase<'836d674dd0d110f9841fd3640ef02cc305bdadadefa83df16883ed130b525f58'>;
 export type ProfileHash =
@@ -365,6 +365,7 @@ export namespace Models {
   export type public_User = {
     createdAt: FieldOutputTypes['public']['User']['createdAt'];
     email: FieldOutputTypes['public']['User']['email'];
+    emailVerified: FieldOutputTypes['public']['User']['emailVerified'];
     hasCompletedTour: FieldOutputTypes['public']['User']['hasCompletedTour'];
     id: FieldOutputTypes['public']['User']['id'];
     lastLogedOutAt: FieldOutputTypes['public']['User']['lastLogedOutAt'];
@@ -373,6 +374,9 @@ export namespace Models {
     role: FieldOutputTypes['public']['User']['role'];
     subscription: FieldOutputTypes['public']['User']['subscription'];
     tourCompletedAt: FieldOutputTypes['public']['User']['tourCompletedAt'];
+    verifyLastSentAt: FieldOutputTypes['public']['User']['verifyLastSentAt'];
+    verifyTokenExpiresAt: FieldOutputTypes['public']['User']['verifyTokenExpiresAt'];
+    verifyTokenHash: FieldOutputTypes['public']['User']['verifyTokenHash'];
     interviews: public_Interview[];
     profile: public_Profile | null;
     refreshTokens: public_RefreshToken[];
@@ -844,6 +848,16 @@ type ContractBase = Omit<
                   readonly nullable: false;
                   readonly many: false;
                 };
+                readonly emailVerified: {
+                  readonly dataType: 'pg/bool';
+                  readonly codecId: 'pg/bool@1';
+                  readonly nullable: false;
+                  readonly default: {
+                    readonly kind: 'literal';
+                    readonly value: DefaultLiteralValue<'pg/bool@1', false>;
+                  };
+                  readonly many: false;
+                };
                 readonly hasCompletedTour: {
                   readonly dataType: 'pg/bool';
                   readonly codecId: 'pg/bool@1';
@@ -908,6 +922,26 @@ type ContractBase = Omit<
                   readonly codecId: 'pg/timestamptz-date@1';
                   readonly nullable: true;
                   readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly verifyLastSentAt: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: true;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly verifyTokenExpiresAt: {
+                  readonly dataType: 'pg/timestamptz';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly nullable: true;
+                  readonly typeParams: { readonly precision: 3 };
+                  readonly many: false;
+                };
+                readonly verifyTokenHash: {
+                  readonly dataType: 'pg/text';
+                  readonly codecId: 'pg/text@1';
+                  readonly nullable: true;
                   readonly many: false;
                 };
               };
@@ -1318,6 +1352,10 @@ type ContractBase = Omit<
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
+              readonly emailVerified: {
+                readonly nullable: false;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
+              };
               readonly hasCompletedTour: {
                 readonly nullable: false;
                 readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/bool@1' };
@@ -1357,6 +1395,26 @@ type ContractBase = Omit<
                   readonly codecId: 'pg/timestamptz-date@1';
                   readonly typeParams: { readonly precision: 3 };
                 };
+              };
+              readonly verifyLastSentAt: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly verifyTokenExpiresAt: {
+                readonly nullable: true;
+                readonly type: {
+                  readonly kind: 'scalar';
+                  readonly codecId: 'pg/timestamptz-date@1';
+                  readonly typeParams: { readonly precision: 3 };
+                };
+              };
+              readonly verifyTokenHash: {
+                readonly nullable: true;
+                readonly type: { readonly kind: 'scalar'; readonly codecId: 'pg/text@1' };
               };
             };
             readonly relations: {
@@ -1401,6 +1459,7 @@ type ContractBase = Omit<
               readonly fields: {
                 readonly createdAt: { readonly column: 'created_at' };
                 readonly email: { readonly column: 'email' };
+                readonly emailVerified: { readonly column: 'emailVerified' };
                 readonly hasCompletedTour: { readonly column: 'hasCompletedTour' };
                 readonly id: { readonly column: 'id' };
                 readonly lastLogedOutAt: { readonly column: 'last_loged_out_at' };
@@ -1409,6 +1468,9 @@ type ContractBase = Omit<
                 readonly role: { readonly column: 'role' };
                 readonly subscription: { readonly column: 'subcription' };
                 readonly tourCompletedAt: { readonly column: 'tourCompletedAt' };
+                readonly verifyLastSentAt: { readonly column: 'verifyLastSentAt' };
+                readonly verifyTokenExpiresAt: { readonly column: 'verifyTokenExpiresAt' };
+                readonly verifyTokenHash: { readonly column: 'verifyTokenHash' };
               };
             };
           };

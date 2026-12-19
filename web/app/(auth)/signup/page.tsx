@@ -2,14 +2,18 @@
 
 import { useState, useEffect } from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
-import { useAuthService } from "@/api/hooks/useAuthService";
+import { useAuthService, type LoginError } from "@/api/hooks/useAuthService";
+import { useEmailVerificationService } from "@/api/hooks/useEmailService";
 import { ErrorToast } from "@/components/ErrorToast";
 import { getFieldError, PasswordToggleButton } from "@/components/AuthHelpers";
 
 export default function SignUp() {
-  const router = useRouter();
-  const { register, error, loading } = useAuthService();
+  const { register, error: authError, loading: authLoading } = useAuthService();
+  const {
+    sendVerificationEmail,
+    error: verifyError,
+    loading: verifyLoading,
+  } = useEmailVerificationService();
 
   const [dismissedError, setDismissedError] = useState(false);
   const [fullName, setFullName] = useState("");
@@ -17,22 +21,107 @@ export default function SignUp() {
   const [password, setPassword] = useState("");
   const [showPassword, setShowPassword] = useState(false);
 
+  const [verificationSent, setVerificationSent] = useState(false);
+  const [resendCooldown, setResendCooldown] = useState(0);
+
+  const activeError = (authError ?? verifyError) as LoginError | null;
+
   useEffect(() => {
-    if (error) {
+    if (activeError) {
       setDismissedError(false);
     }
-  }, [error]);
+  }, [activeError]);
+
+  useEffect(() => {
+    if (resendCooldown <= 0) return;
+    const timer = setTimeout(() => setResendCooldown((c) => c - 1), 1000);
+    return () => clearTimeout(timer);
+  }, [resendCooldown]);
 
   const handleRegisterSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setDismissedError(false);
+
     const res = await register({ name: fullName, email, password });
+    if (!res) return;
+
+    await sendVerificationEmail();
+    setVerificationSent(true);
+    setResendCooldown(60);
+  };
+
+  const handleResend = async () => {
+    if (resendCooldown > 0 || verifyLoading) return;
+    setDismissedError(false);
+    const res = await sendVerificationEmail();
     if (res) {
-      router.push("/onboarding");
+      setResendCooldown(60);
     }
   };
 
-  const visibleError = dismissedError ? null : error;
+  const visibleError = dismissedError ? null : activeError;
+  const isSubmitting = authLoading || verifyLoading;
+
+  if (verificationSent) {
+    return (
+      <main className="grid min-h-dvh w-full place-items-center overflow-x-hidden bg-white px-4 py-8 text-slate-900">
+        <ErrorToast
+          error={visibleError}
+          onDismiss={() => setDismissedError(true)}
+        />
+
+        <div className="flex w-full max-w-sm flex-col items-center justify-center rounded-3xl border border-slate-100 bg-white px-6 py-8 text-center shadow-sm">
+          <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-emerald-50 text-emerald-600">
+            <svg
+              className="h-6 w-6"
+              fill="none"
+              viewBox="0 0 24 24"
+              strokeWidth={1.8}
+              stroke="currentColor"
+            >
+              <path
+                strokeLinecap="round"
+                strokeLinejoin="round"
+                d="M21.75 6.75v10.5a2.25 2.25 0 01-2.25 2.25h-15a2.25 2.25 0 01-2.25-2.25V6.75m19.5 0A2.25 2.25 0 0019.5 4.5h-15a2.25 2.25 0 00-2.25 2.25m19.5 0v.243a2.25 2.25 0 01-1.07 1.916l-7.5 4.615a2.25 2.25 0 01-2.36 0L3.32 8.91a2.25 2.25 0 01-1.07-1.916V6.75"
+              />
+            </svg>
+          </div>
+
+          <h1 className="mb-2 text-2xl font-bold tracking-tight text-slate-900">
+            Verify your email
+          </h1>
+          <p className="mb-6 text-xs leading-relaxed text-slate-500">
+            We sent a verification link to{" "}
+            <span className="font-semibold text-slate-900">{email}</span>. Click
+            the link in your inbox to continue to onboarding.
+          </p>
+
+          <button
+            type="button"
+            onClick={handleResend}
+            disabled={resendCooldown > 0 || verifyLoading}
+            className="w-full cursor-pointer rounded-xl border border-slate-200 bg-white px-6 py-3 text-sm font-semibold text-slate-800 transition hover:bg-slate-50 disabled:cursor-not-allowed disabled:opacity-60"
+          >
+            {verifyLoading
+              ? "Sending..."
+              : resendCooldown > 0
+                ? `Resend link in ${resendCooldown}s`
+                : "Resend verification email"}
+          </button>
+
+          <p className="mt-6 text-center text-xs text-slate-500">
+            Already verified?{" "}
+            <Link
+              href="/login"
+              className="font-semibold text-emerald-600 transition hover:text-emerald-700"
+            >
+              Log in
+            </Link>
+          </p>
+        </div>
+      </main>
+    );
+  }
 
   return (
     <main className="grid min-h-dvh w-full place-items-center overflow-x-hidden bg-white px-4 py-8 text-slate-900 selection:bg-purple-100 selection:text-purple-900">
@@ -42,7 +131,6 @@ export default function SignUp() {
       />
 
       <div className="flex w-full max-w-sm flex-col items-center justify-center rounded-3xl border border-slate-100 bg-white px-6 py-8 text-center shadow-sm">
-        {/* Top Bar */}
         <div className="mb-6 flex w-full items-center justify-between">
           <Link
             href="/"
@@ -71,7 +159,6 @@ export default function SignUp() {
           <div className="w-9" />
         </div>
 
-        {/* Title & Subtitle */}
         <div className="mb-6 space-y-1.5 text-center">
           <h1 className="text-2xl font-bold tracking-tight text-slate-900">
             Registration
@@ -81,7 +168,6 @@ export default function SignUp() {
           </p>
         </div>
 
-        {/* Registration Form */}
         <form
           onSubmit={handleRegisterSubmit}
           className="w-full rounded-2xl border border-slate-100 bg-slate-50/60 p-4 text-left shadow-xs"
@@ -103,9 +189,9 @@ export default function SignUp() {
                 placeholder="Alex Morgan"
                 className="w-full rounded-xl border border-slate-200 bg-white px-3.5 py-2.5 text-sm text-slate-900 placeholder:text-slate-400 transition focus:border-purple-600 focus:ring-2 focus:ring-purple-600/15 focus:outline-none"
               />
-              {getFieldError(error, "name") && (
+              {getFieldError(authError, "name") && (
                 <p className="mt-1 text-xs text-red-600">
-                  {getFieldError(error, "name")}
+                  {getFieldError(authError, "name")}
                 </p>
               )}
             </div>
@@ -143,9 +229,9 @@ export default function SignUp() {
                   </span>
                 )}
               </div>
-              {getFieldError(error, "email") && (
+              {getFieldError(authError, "email") && (
                 <p className="mt-1 text-xs text-red-600">
-                  {getFieldError(error, "email")}
+                  {getFieldError(authError, "email")}
                 </p>
               )}
             </div>
@@ -173,9 +259,9 @@ export default function SignUp() {
                   onToggle={() => setShowPassword((prev) => !prev)}
                 />
               </div>
-              {getFieldError(error, "password") && (
+              {getFieldError(authError, "password") && (
                 <p className="mt-1 text-xs text-red-600">
-                  {getFieldError(error, "password")}
+                  {getFieldError(authError, "password")}
                 </p>
               )}
             </div>
@@ -183,14 +269,13 @@ export default function SignUp() {
 
           <button
             type="submit"
-            disabled={loading}
+            disabled={isSubmitting}
             className="mt-5 flex w-full cursor-pointer items-center justify-center rounded-xl bg-purple-600 px-6 py-3 text-sm font-semibold text-white shadow-sm transition hover:bg-purple-700 focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-purple-600 active:scale-[0.99] disabled:cursor-not-allowed disabled:opacity-60"
           >
-            {loading ? "Creating account..." : "Continue"}
+            {isSubmitting ? "Creating account..." : "Continue"}
           </button>
         </form>
 
-        {/* Footer Switch */}
         <p className="mt-6 text-center text-xs text-slate-500">
           Already have an account?{" "}
           <Link

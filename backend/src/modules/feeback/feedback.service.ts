@@ -10,14 +10,67 @@ import type {
 const OPENROUTER_CHAT_COMPLETIONS_URL =
   "https://openrouter.ai/api/v1/chat/completions";
 
+const MAX_BUDGET_RETRIES = 2;
+const MAX_RETRY_DELAY_MS = 12_000;
+
+const MAX_QUESTION_CHARS = 180;
+const MAX_ANSWER_CHARS = 350;
+
+function sleep(ms: number) {
+  return new Promise((resolve) => setTimeout(resolve, ms));
+}
+
+function clip(value: string, max: number) {
+  const clean = value.trim();
+  return clean.length > max ? `${clean.slice(0, max)}…` : clean;
+}
+
+function parseRetryAfterMs(headerValue: string | null): number | null {
+  if (!headerValue) return null;
+  const seconds = Number(headerValue);
+  if (Number.isFinite(seconds) && seconds > 0) {
+    return Math.min(seconds * 1000, MAX_RETRY_DELAY_MS);
+  }
+  const timestamp = Date.parse(headerValue);
+  if (!Number.isNaN(timestamp)) {
+    const diff = timestamp - Date.now();
+    if (diff > 0) return Math.min(diff, MAX_RETRY_DELAY_MS);
+  }
+  return null;
+}
+
 export class FeedbackService {
-  private getOpenRouterConfig() {
+  private inFlightTurnEvaluations = new Map<
+    string,
+    Promise<TurnFeedbackResult>
+  >();
+  private inFlightOverallEvaluations = new Map<
+    string,
+    Promise<OverallFeedbackResult>
+  >();
+
+  private getOpenRouterConfig(scope: "turn" | "overall") {
     const apiKey = process.env.OPENROUTER_API_KEY;
     if (!apiKey) {
       throw new AppError(500, "OPENROUTER_API_KEY is not configured");
     }
-    const model = process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini";
-    return { apiKey, model };
+
+    const defaultModel = process.env.OPENROUTER_MODEL || "openai/gpt-4o-mini";
+    const model =
+      scope === "turn"
+        ? process.env.OPENROUTER_FEEDBACK_MODEL || defaultModel
+        : process.env.OPENROUTER_OVERALL_MODEL || defaultModel;
+
+    const maxTokens =
+      scope === "turn"
+        ? Number(process.env.OPENROUTER_FEEDBACK_MAX_TOKENS || 220)
+        : Number(process.env.OPENROUTER_OVERALL_MAX_TOKENS || 250);
+
+    return {
+      apiKey,
+      model,
+      maxTokens: Number.isFinite(maxTokens) && maxTokens > 0 ? maxTokens : 220,
+    };
   }
 
   private clampScore(value: unknown): number {
@@ -47,47 +100,77 @@ export class FeedbackService {
   private async callOpenRouterJson<T>(
     systemPrompt: string,
     userPrompt: string,
+    scope: "turn" | "overall" = "turn",
   ): Promise<T> {
-    const { apiKey, model } = this.getOpenRouterConfig();
+    const { apiKey, model, maxTokens } = this.getOpenRouterConfig(scope);
 
-    const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
-      method: "POST",
-      headers: {
-        Authorization: `Bearer ${apiKey}`,
-        "Content-Type": "application/json",
-        "HTTP-Referer": process.env.APP_URL || "http://localhost:9000",
-        "X-Title": "Intervue AI",
-      },
-      body: JSON.stringify({
-        model,
-        temperature: 0.3,
-        max_tokens: 450,
-        response_format: { type: "json_object" },
-        messages: [
-          { role: "system", content: systemPrompt },
-          { role: "user", content: userPrompt },
-        ],
-      }),
-    });
+    for (let attempt = 0; attempt <= MAX_BUDGET_RETRIES; attempt++) {
+      const response = await fetch(OPENROUTER_CHAT_COMPLETIONS_URL, {
+        method: "POST",
+        headers: {
+          Authorization: `Bearer ${apiKey}`,
+          "Content-Type": "application/json",
+          "HTTP-Referer": process.env.APP_URL || "http://localhost:9000",
+          "X-Title": "Intervue AI",
+        },
+        body: JSON.stringify({
+          model,
+          temperature: 0.3,
+          max_tokens: maxTokens,
+          response_format: { type: "json_object" },
+          messages: [
+            { role: "system", content: systemPrompt },
+            { role: "user", content: userPrompt },
+          ],
+        }),
+        signal: AbortSignal.timeout(25_000),
+      });
 
-    if (!response.ok) {
+      if (response.ok) {
+        const data = (await response.json()) as {
+          choices?: Array<{ message?: { content?: string } }>;
+        };
+
+        const content = data.choices?.[0]?.message?.content;
+        if (!content) {
+          throw new AppError(502, "OpenRouter returned an empty evaluation");
+        }
+
+        return this.parseJsonObject<T>(content);
+      }
+
       const errorBody = await response.text();
+      const isWeightExceedsBudget =
+        response.status === 402 && errorBody.includes("weight_exceeds_budget");
+
+      if (isWeightExceedsBudget) {
+        throw new AppError(
+          402,
+          "OpenRouter credit balance is too low for this evaluation request. Add credits or shorten answers.",
+        );
+      }
+
+      const isRetryableBudget =
+        response.status === 429 ||
+        (response.status === 402 &&
+          errorBody.includes("in_flight_budget_exhausted"));
+
+      if (isRetryableBudget && attempt < MAX_BUDGET_RETRIES) {
+        const retryAfterMs = parseRetryAfterMs(
+          response.headers.get("retry-after"),
+        );
+        const backoffMs = retryAfterMs ?? 1_500 * (attempt + 1);
+        await sleep(backoffMs);
+        continue;
+      }
+
       throw new AppError(
-        502,
+        isRetryableBudget ? 429 : 502,
         `OpenRouter error (${response.status}): ${errorBody}`,
       );
     }
 
-    const data = (await response.json()) as {
-      choices?: Array<{ message?: { content?: string } }>;
-    };
-
-    const content = data.choices?.[0]?.message?.content;
-    if (!content) {
-      throw new AppError(502, "OpenRouter returned an empty evaluation");
-    }
-
-    return this.parseJsonObject<T>(content);
+    throw new AppError(429, "OpenRouter in-flight budget exhausted");
   }
 
   async hasTurnBeenEvaluated(
@@ -188,6 +271,27 @@ export class FeedbackService {
     interviewId: number,
     turnId: number,
   ): Promise<TurnFeedbackResult> {
+    const key = `${userId}:${interviewId}:${turnId}`;
+    const existing = this.inFlightTurnEvaluations.get(key);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = this.runTurnFeedback(userId, interviewId, turnId).finally(
+      () => {
+        this.inFlightTurnEvaluations.delete(key);
+      },
+    );
+
+    this.inFlightTurnEvaluations.set(key, promise);
+    return promise;
+  }
+
+  private async runTurnFeedback(
+    userId: number,
+    interviewId: number,
+    turnId: number,
+  ): Promise<TurnFeedbackResult> {
     const interview = await db.orm.public.Interview.where({
       id: interviewId,
       userId,
@@ -239,13 +343,14 @@ export class FeedbackService {
 
     const userPrompt = [
       `Target Role: ${interview.targetRole}`,
-      `Question ${turn.questionIndex}: ${turn.questionText}`,
-      `Candidate Answer: ${answerText}`,
+      `Question ${turn.questionIndex}: ${clip(turn.questionText, MAX_QUESTION_CHARS)}`,
+      `Candidate Answer: ${clip(answerText, MAX_ANSWER_CHARS)}`,
     ].join("\n\n");
 
     const evaluation = await this.callOpenRouterJson<LlmTurnEvaluation>(
       systemPrompt,
       userPrompt,
+      "turn",
     );
 
     const score = this.clampScore(evaluation.score);
@@ -274,6 +379,24 @@ export class FeedbackService {
   }
 
   async generateOverallFeedback(
+    userId: number,
+    interviewId: number,
+  ): Promise<OverallFeedbackResult> {
+    const key = `${userId}:${interviewId}`;
+    const existing = this.inFlightOverallEvaluations.get(key);
+    if (existing) {
+      return existing;
+    }
+
+    const promise = this.runOverallFeedback(userId, interviewId).finally(() => {
+      this.inFlightOverallEvaluations.delete(key);
+    });
+
+    this.inFlightOverallEvaluations.set(key, promise);
+    return promise;
+  }
+
+  private async runOverallFeedback(
     userId: number,
     interviewId: number,
   ): Promise<OverallFeedbackResult> {
@@ -315,20 +438,13 @@ export class FeedbackService {
 
     const transcriptBlock = turns
       .map((t) => {
-        const turnScoreLine =
-          typeof t.score === "number" ? `Turn Score: ${t.score}/10\n` : "";
-        const turnFeedbackLine = t.feedback
-          ? `Turn Feedback: ${t.feedback}\n`
-          : "";
-        return [
-          `Q${t.questionIndex}: ${t.questionText}`,
-          `Answer: ${t.userAnswer?.trim() || "(no answer recorded)"}`,
-          `${turnScoreLine}${turnFeedbackLine}`.trim(),
-        ]
-          .filter(Boolean)
-          .join("\n");
+        const scorePart = typeof t.score === "number" ? ` (${t.score}/10)` : "";
+        const answer = t.userAnswer?.trim()
+          ? clip(t.userAnswer, MAX_ANSWER_CHARS)
+          : "(no answer)";
+        return `Q${t.questionIndex}${scorePart}: ${clip(t.questionText, MAX_QUESTION_CHARS)} -> ${answer}`;
       })
-      .join("\n\n---\n\n");
+      .join("\n");
 
     const numericScores = turns
       .map((t) => t.score)
@@ -355,21 +471,40 @@ export class FeedbackService {
       `Interview Transcript:\n${transcriptBlock}`,
     ].join("\n\n");
 
-    const evaluation = await this.callOpenRouterJson<LlmOverallEvaluation>(
-      systemPrompt,
-      userPrompt,
-    );
+    let overallScore: number;
+    let overallFeedback: string;
 
-    const overallScore =
-      averageTurnScore !== null
-        ? Math.round(
-            (averageTurnScore + this.clampScore(evaluation.overallScore)) / 2,
-          )
-        : this.clampScore(evaluation.overallScore);
+    try {
+      const evaluation = await this.callOpenRouterJson<LlmOverallEvaluation>(
+        systemPrompt,
+        userPrompt,
+        "overall",
+      );
 
-    const overallFeedback = (evaluation.overallFeedback ?? "").trim();
-    if (!overallFeedback) {
-      throw new AppError(502, "Model returned empty overall feedback");
+      overallScore =
+        averageTurnScore !== null
+          ? Math.round(
+              (averageTurnScore + this.clampScore(evaluation.overallScore)) / 2,
+            )
+          : this.clampScore(evaluation.overallScore);
+
+      overallFeedback = (evaluation.overallFeedback ?? "").trim();
+      if (!overallFeedback) {
+        throw new AppError(502, "Model returned empty overall feedback");
+      }
+    } catch (err) {
+      if (err instanceof AppError && err.statusCode === 402) {
+        overallScore = averageTurnScore ?? 0;
+        const turnNotes = turns
+          .filter((t) => t.feedback?.trim())
+          .map((t) => `Q${t.questionIndex}: ${clip(t.feedback!, 140)}`)
+          .join(" ");
+        overallFeedback = turnNotes
+          ? `Summary generated from saved turn evaluations (credits low): ${turnNotes}`
+          : "Summary unavailable due to OpenRouter credit limits. Add credits to run full LLM evaluation.";
+      } else {
+        throw err;
+      }
     }
 
     await db.orm.public.Interview.where({

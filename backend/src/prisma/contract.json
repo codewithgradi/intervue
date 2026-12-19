@@ -630,6 +630,13 @@
                   "kind": "scalar"
                 }
               },
+              "emailVerified": {
+                "nullable": false,
+                "type": {
+                  "codecId": "pg/bool@1",
+                  "kind": "scalar"
+                }
+              },
               "hasCompletedTour": {
                 "nullable": false,
                 "type": {
@@ -691,6 +698,33 @@
                     "precision": 3
                   }
                 }
+              },
+              "verifyLastSentAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "verifyTokenExpiresAt": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "kind": "scalar",
+                  "typeParams": {
+                    "precision": 3
+                  }
+                }
+              },
+              "verifyTokenHash": {
+                "nullable": true,
+                "type": {
+                  "codecId": "pg/text@1",
+                  "kind": "scalar"
+                }
               }
             },
             "relations": {
@@ -749,6 +783,9 @@
                 "email": {
                   "column": "email"
                 },
+                "emailVerified": {
+                  "column": "emailVerified"
+                },
                 "hasCompletedTour": {
                   "column": "hasCompletedTour"
                 },
@@ -772,6 +809,15 @@
                 },
                 "tourCompletedAt": {
                   "column": "tourCompletedAt"
+                },
+                "verifyLastSentAt": {
+                  "column": "verifyLastSentAt"
+                },
+                "verifyTokenExpiresAt": {
+                  "column": "verifyTokenExpiresAt"
+                },
+                "verifyTokenHash": {
+                  "column": "verifyTokenHash"
                 }
               },
               "namespaceId": "public",
@@ -1318,6 +1364,15 @@
                   "dataType": "pg/text",
                   "nullable": false
                 },
+                "emailVerified": {
+                  "codecId": "pg/bool@1",
+                  "dataType": "pg/bool",
+                  "default": {
+                    "kind": "literal",
+                    "value": false
+                  },
+                  "nullable": false
+                },
                 "hasCompletedTour": {
                   "codecId": "pg/bool@1",
                   "dataType": "pg/bool",
@@ -1379,6 +1434,27 @@
                   "typeParams": {
                     "precision": 3
                   }
+                },
+                "verifyLastSentAt": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "verifyTokenExpiresAt": {
+                  "codecId": "pg/timestamptz-date@1",
+                  "dataType": "pg/timestamptz",
+                  "nullable": true,
+                  "typeParams": {
+                    "precision": 3
+                  }
+                },
+                "verifyTokenHash": {
+                  "codecId": "pg/text@1",
+                  "dataType": "pg/text",
+                  "nullable": true
                 }
               },
               "foreignKeys": [],
@@ -1402,7 +1478,7 @@
         "kind": "postgres-schema"
       }
     },
-    "storageHash": "68cce31bab424e31615bc81c6769534bf5f2b32c4d82e8c424ff7acfed2aab17"
+    "storageHash": "9280fd1db6d6f82324ee9f542f0c956463b3836cea3f4dfac2fb728c2f414bdc"
   },
   "execution": {
     "executionHash": "836d674dd0d110f9841fd3640ef02cc305bdadadefa83df16883ed130b525f58",
