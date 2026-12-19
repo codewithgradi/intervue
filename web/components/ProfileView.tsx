@@ -326,6 +326,12 @@ export function ProfileView({
     return avg > 10 ? `${rounded}%` : `${rounded}/10`;
   }, [recentInterviews]);
 
+  const isOnboardingIncomplete =
+    hasLoadedOnce &&
+    !form.target_role.trim() &&
+    !form.headline.trim() &&
+    !form.skills.trim();
+
   const isSessionExpired = unauthorized || interviewsUnauthorized;
   const activeError = authError ?? error ?? interviewError;
   const visibleError = dismissedError ? null : activeError;
@@ -395,14 +401,34 @@ export function ProfileView({
   return (
     <div className="flex min-h-screen w-full items-center justify-center bg-[#FAFAFC] px-4 py-10 text-slate-900">
       <div className="flex min-h-[70vh] w-[94vw] max-w-5xl flex-col justify-center space-y-6 lg:w-[70vw]">
-        <ErrorToast
+        {/* <ErrorToast
           error={visibleError}
           onDismiss={() => setDismissedError(true)}
-        />
+        /> */}
 
         {showSkeleton ? (
           <ProfileSkeleton />
-        ) : (
+        ) :
+           isOnboardingIncomplete ? (
+              <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-violet-200 bg-white px-6 py-4 shadow-sm">
+                <div>
+                  <h2 className="text-sm font-bold text-slate-900">
+                    Complete your onboarding
+                  </h2>
+                  <p className="mt-0.5 text-xs text-slate-500">
+                    You skipped onboarding earlier. Finish setting up your role
+                    and skills.
+                  </p>
+                </div>
+                <a
+                  href="/onboarding"
+                  className="inline-flex items-center justify-center rounded-xl bg-violet-600 px-4 py-2 text-xs font-semibold text-white transition hover:bg-violet-700"
+                >
+                  Go to onboarding
+                </a>
+              </section>
+            ):
+        (
           <>
             <section className="overflow-hidden rounded-3xl border border-slate-200/80 bg-white shadow-[0_12px_40px_rgba(15,23,42,0.04)]">
               <div className="relative h-36 w-full overflow-hidden border-b border-violet-100/80 bg-gradient-to-br from-violet-50 via-purple-50/70 to-white">

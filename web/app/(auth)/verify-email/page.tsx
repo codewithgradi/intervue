@@ -34,7 +34,7 @@ function VerifyEmailContent() {
 
     hasAttempted.current = true;
 
-    (async () => {
+    void (async () => {
       const res = await verifyEmail(email, token);
       if (!res?.verified) {
         setStatus("invalid");
@@ -42,6 +42,7 @@ function VerifyEmailContent() {
       }
 
       setStatus("success");
+      router.refresh();
       router.replace("/onboarding");
     })();
   }, [router, searchParams, verifyEmail]);
